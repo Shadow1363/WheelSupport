@@ -55,6 +55,10 @@ fi
 
 required bash 'build orchestration'
 required make 'primary build entry point'
+required ninja 'incremental parallel compilation'
+if [[ ${USE_CCACHE:-1} != 0 ]]; then
+    required ccache 'compiler result cache'
+fi
 required python3 'metadata, tests, and packaging helpers'
 required_one_of clang 'native host and target compilation' clang-18 clang
 required_one_of clang++ 'C++ host and target compilation' clang++-18 clang++
@@ -69,7 +73,6 @@ required sha256sum 'download and runtime verification'
 required git 'source and optional dependency checkout'
 optional curl 'FTP deployment'
 optional pkg-config 'PacBrew dependency resolution'
-optional dotnet 'optional .ffpkg generation'
 optional ffmpeg 'presentation-audio preparation'
 
 if [[ -f $root/sce_sys/param.json ]]; then

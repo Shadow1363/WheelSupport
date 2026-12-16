@@ -34,6 +34,26 @@ static const struct {
 };
 #define NTARGETS (sizeof(TARGETS) / sizeof(TARGETS[0]))
 
+size_t preset_target_count(void)
+{
+    return NTARGETS - 1; /* "share" is another name for "create": listed once */
+}
+
+const char *preset_target(size_t i, uint32_t *bits)
+{
+    size_t k = 0;
+    for (size_t t = 0; t < NTARGETS; t++) {
+        if (!strcmp(TARGETS[t].name, "share"))
+            continue;
+        if (k++ == i) {
+            if (bits)
+                *bits = TARGETS[t].bits;
+            return TARGETS[t].name;
+        }
+    }
+    return NULL;
+}
+
 /* ---------------------------------------------------------------- reading the wheel */
 
 int g29_read(const uint8_t *r, size_t len, wheel_input *in)

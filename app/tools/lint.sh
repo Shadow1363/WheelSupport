@@ -11,17 +11,27 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 bash tools/setup-native-dependencies.sh >/dev/null
 bash tools/run_clang_format.sh --check
-bash tools/run_clang_tidy.sh
+# Clang static analysis is slow; LINT_SKIP_TIDY=1 leaves it out (GitHub Actions does).
+[[ ${LINT_SKIP_TIDY:-0} == 1 ]] || bash tools/run_clang_tidy.sh
 
 mapfile -t repository_files < <(git ls-files --cached --others --exclude-standard)
 checked=0
 for file in "${repository_files[@]}"; do
     [[ -f $file ]] || continue
     case "$file" in
+        # Vendored upstream code keeps its own license headers (see THIRD_PARTY_NOTICES.md).
+        src/third_party/*|third_party/*|patches/*)
+            continue
+            ;;
+    esac
+    case "$file" in
         *.c|*.cc|*.cpp|*.h|*.hpp|*.ld|*.py|*.ps1|*.sh|*.yml|*.yaml|Makefile|.clang-format|.clang-tidy|.env.example)
             header=$(head -n 20 "$file")
-            grep -Fq ps5-native-app-boilerplate <<<"$header"
-            grep -Fq 'Copyright (C) 2026 BlackBearReloaded' <<<"$header"
+            # WheelPad's and Signal Companion's own files name their app; the kit's keep their author's line.
+            if ! grep -Eq 'WheelPad app|Signal Companion' <<<"$header"; then
+                grep -Eq 'ps5-homebrew-ui|ps5-native-app-boilerplate' <<<"$header"
+                grep -Fq 'Copyright (C) 2026 BlackBearReloaded' <<<"$header"
+            fi
             grep -Fq 'SPDX-License-Identifier: GPL-3.0-or-later' <<<"$header"
             ((checked += 1))
             ;;

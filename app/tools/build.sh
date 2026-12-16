@@ -8,12 +8,19 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-format=${1:-Folder}
-format=${format,,}
-case "$format" in folder|ffpkg|ffpfsc|all) ;; *)
-    echo "usage: tools/build.sh [Folder|Ffpkg|Ffpfsc|All]" >&2
+# The app folder is the only output. "Folder" is still accepted from older callers.
+[[ $# -eq 0 || ($# -eq 1 && ${1,,} == folder) ]] || {
+    echo "usage: tools/build.sh [Folder]" >&2
     exit 2
-esac
+}
+# What a build that is not a release calls itself, such as a pull request's number and
+# commit. Checked before anything is built; written into the app folder further down.
+if [[ -n ${BUILD_LABEL:-} ]]; then
+    [[ $BUILD_LABEL =~ ^[A-Za-z0-9\ ,._#-]{1,40}$ ]] || {
+        echo "BUILD_LABEL must be 1 to 40 letters, digits, spaces or , . _ # -" >&2
+        exit 2
+    }
+fi
 
 for command in python3 sha256sum; do
     command -v "$command" >/dev/null || {
@@ -77,24 +84,16 @@ fself_magic=0x1D3D154F
 bash "$root/tools/validate-assets.sh" "$root/sce_sys"
 
 sdk_root="$root/.deps/native/ps5-payload-sdk"
-zlib_root="$root/.deps/native/zlib/root"
-zlib_archive=$(find "$zlib_root" -type f -name libz.a -print -quit)
-cxx=${CXX:-}
-if [[ -z $cxx ]]; then
-    cxx=$(command -v clang++-18 || command -v clang++)
-fi
-[[ -n $cxx ]] || { echo "Clang++ was not found" >&2; exit 2; }
 
 build="$root/build"
 dist="$root/dist"
 native="$root/tooling/native"
 tool="$build/host/ps5-native-tool"
 mkdir -p "$build/host" "$build/obj" "$dist"
-"$cxx" -std=c++20 -O2 -Wall -Wextra -Werror \
-    -I "$zlib_root/usr/include" \
-    "$native/native_app_builder.cpp" "$native/self_container.cpp" \
-    "$native/elf_object.cpp" "$native/sce_module_writer.cpp" \
-    "$zlib_archive" -o "$tool"
+bash "$root/tools/build-host-tools.sh"
+source "$root/tools/ninja-build.sh"
+ninja_begin "$build/app.ninja"
+target_compiler=$(command -v "${PS5_CLANG:-clang-18}")
 
 mapfile -d '' -t source_paths < <(
     find "$root/src" -type f \( -name '*.c' -o -name '*.cc' -o -name '*.cpp' \) \
@@ -109,12 +108,14 @@ done
 definitions=()
 includes=()
 archives=()
+import_stubs=()
 pacbrew_packages=()
 pacbrew_includes=()
 pacbrew_archives=()
 [[ -z ${APP_DEFINITIONS:-} ]] || read -r -a definitions <<< "$APP_DEFINITIONS"
 [[ -z ${APP_INCLUDE_PATHS:-} ]] || read -r -a includes <<< "$APP_INCLUDE_PATHS"
 [[ -z ${APP_STATIC_ARCHIVES:-} ]] || read -r -a archives <<< "$APP_STATIC_ARCHIVES"
+[[ -z ${APP_IMPORT_STUBS:-} ]] || read -r -a import_stubs <<< "$APP_IMPORT_STUBS"
 [[ -z ${PACBREW_PACKAGES:-} ]] || read -r -a pacbrew_packages <<< "$PACBREW_PACKAGES"
 [[ -z ${PACBREW_INCLUDE_PATHS:-} ]] || read -r -a pacbrew_includes <<< "$PACBREW_INCLUDE_PATHS"
 [[ -z ${PACBREW_STATIC_ARCHIVES:-} ]] || read -r -a pacbrew_archives <<< "$PACBREW_STATIC_ARCHIVES"
@@ -154,10 +155,13 @@ for source in "${sources[@]}"; do
     [[ $source =~ ^src/[A-Za-z0-9_./-]+\.(c|cc|cpp)$ && -f $root/$source ]] || {
         echo "invalid source: $source" >&2; exit 2;
     }
-    object="$build/obj/${source//\//_}.o"
+    object="$build/obj/$source.o"
+    mkdir -p "$(dirname "$object")"
     if [[ $source == *.c ]]; then standard=-std=c11; else standard=-std=c++20; fi
     args=("$standard" -O2 -Wall -Wextra -ffunction-sections -fdata-sections)
     [[ $source == *.c ]] || args+=(-fno-exceptions -fno-rtti)
+    # Vendored upstream code is built as published; its warnings are not ours to fix.
+    [[ $source != src/third_party/* ]] || args+=(-w)
     for definition in "${definitions[@]}"; do
         [[ $definition =~ ^[A-Za-z_][A-Za-z0-9_]*(=[A-Za-z0-9_]+)?$ ]] || {
             echo "invalid compile definition: $definition" >&2; exit 2;
@@ -171,20 +175,24 @@ for source in "${sources[@]}"; do
         args+=("-I$root/$include")
     done
     args+=("${pacbrew_cflags[@]}")
-    PS5_PAYLOAD_SDK="$sdk_root" sh "$root/tooling/prospero-clang18" \
-        "${args[@]}" -c "$root/$source" -o "$object"
+    ninja_inputs=("$root/$source" "$root/tooling/prospero-clang18" "$target_compiler")
+    ninja_edge CC "$object" env PS5_PAYLOAD_SDK="$sdk_root" \
+        PS5_CLANG="$target_compiler" USE_CCACHE="${USE_CCACHE:-1}" \
+        sh "$root/tooling/prospero-clang18" "${args[@]}" \
+        -MD -MF "$object.d" -c "$root/$source" -o "$object"
     objects+=("$object")
 done
 
-PS5_PAYLOAD_SDK="$sdk_root" sh "$root/tooling/prospero-clang18" \
-    -std=c++20 -O2 -Wall -Wextra -fno-exceptions -fno-rtti \
-    -ffunction-sections -fdata-sections \
-    -c "$native/app_crt.cpp" -o "$build/obj/app_crt.o"
-
-PS5_PAYLOAD_SDK="$sdk_root" sh "$root/tooling/prospero-clang18" \
-    -std=c++20 -O2 -Wall -Wextra -fno-exceptions -fno-rtti \
-    -ffunction-sections -fdata-sections \
-    -c "$native/app_cpp_runtime.cpp" -o "$build/obj/app_cpp_runtime.o"
+for name in app_crt app_cpp_runtime; do
+    object="$build/obj/$name.o"
+    ninja_inputs=("$native/$name.cpp" "$root/tooling/prospero-clang18" "$target_compiler")
+    ninja_edge CXX "$object" env PS5_PAYLOAD_SDK="$sdk_root" \
+        PS5_CLANG="$target_compiler" USE_CCACHE="${USE_CCACHE:-1}" \
+        sh "$root/tooling/prospero-clang18" \
+        -std=c++20 -O2 -Wall -Wextra -fno-exceptions -fno-rtti \
+        -ffunction-sections -fdata-sections -MD -MF "$object.d" \
+        -c "$native/$name.cpp" -o "$object"
+done
 
 link_inputs=("$build/obj/app_crt.o" "$build/obj/app_cpp_runtime.o" "${objects[@]}")
 for archive in "${archives[@]}"; do
@@ -196,13 +204,48 @@ done
 if (( ${#pacbrew_libs[@]} > 0 )); then
     link_inputs+=(--start-group "${pacbrew_libs[@]}" --end-group)
 fi
-"$sdk_root/bin/prospero-lld" -T "$native/ps5-pie.ld" --eh-frame-hdr \
+# Extra import libraries (for example the OpenGL SDK's AGC stubs) are linked like
+# SDK stubs and handed to the converter so their imports resolve to modules.
+stub_paths=()
+stub_options=()
+for stub in "${import_stubs[@]}"; do
+    [[ $stub =~ ^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\.so$ && -f $root/$stub ]] || {
+        echo "invalid import stub: $stub" >&2; exit 2;
+    }
+    stub_paths+=("$root/$stub")
+    stub_options+=(--stub "$root/$stub")
+done
+# The OpenGL runtime needs the process-lifetime heap in src/runtime/app_heap.c.
+wrap_options=()
+# The splash picture is hidden when the app says so (src/runtime/runtime_shims.c).
+if grep -qs '__wrap_sceSystemServiceHideSplashScreen' "$root/src/runtime/runtime_shims.c"; then
+    wrap_options+=("--wrap=sceSystemServiceHideSplashScreen")
+fi
+if [[ -f $root/src/runtime/app_heap.c ]]; then
+    for symbol in malloc calloc realloc free posix_memalign malloc_usable_size; do
+        wrap_options+=("--wrap=$symbol")
+    done
+fi
+ninja_inputs=("$native/ps5-pie.ld" "$native/app-symbols.map" "$sdk_root/bin/prospero-lld")
+for input in "${link_inputs[@]}" "${stub_paths[@]}" "$sdk_root"/target/lib/*.so; do
+    [[ $input == -* ]] || ninja_inputs+=("$input")
+done
+if [[ -n ${pacbrew_root:-} ]]; then
+    # pkg-config can return -l flags: track the libraries those flags search.
+    while IFS= read -r -d '' input; do
+        ninja_inputs+=("$input")
+    done < <(find "$pacbrew_root" -type f \( -name '*.a' -o -name '*.so' \) -print0 | sort -z)
+fi
+ninja_edge LINK "$build/llvm-pie.elf" "$sdk_root/bin/prospero-lld" \
+    -T "$native/ps5-pie.ld" --eh-frame-hdr "${wrap_options[@]}" \
     --version-script "$native/app-symbols.map" \
     -e _start -o "$build/llvm-pie.elf" "${link_inputs[@]}" \
-    --as-needed "$sdk_root"/target/lib/*.so
-"$tool" link --in "$build/llvm-pie.elf" --out "$build/eboot.elf" \
-    --stub-dir "$sdk_root/target/lib" --module-sdk "$module_sdk" \
+    --as-needed "${stub_paths[@]}" "$sdk_root"/target/lib/*.so
+ninja_inputs=("$build/llvm-pie.elf" "$tool" "${stub_paths[@]}" "$sdk_root"/target/lib/*.so)
+ninja_edge CONVERT "$build/eboot.elf" "$tool" link --in "$build/llvm-pie.elf" --out "$build/eboot.elf" \
+    "${stub_options[@]}" --stub-dir "$sdk_root/target/lib" --module-sdk "$module_sdk" \
     --companion-sdk "$companion_sdk" --file-name eboot.elf
+ninja_run
 
 app="$dist/$title_id"
 rm -rf -- "$app"
@@ -211,10 +254,18 @@ mkdir -p "$app/sce_sys" "$app/sce_module"
     --magic "$fself_magic"
 
 cp "$param" "$app/sce_sys/param.json"
+# Says which build this is, for an app that reads it; a release has none.
+[[ -z ${BUILD_LABEL:-} ]] || printf '%s\n' "$BUILD_LABEL" > "$app/build-label.txt"
 for asset in icon0.png pic0.dds pic1.dds snd0.at9; do
     [[ -f $root/sce_sys/$asset ]] && cp "$root/sce_sys/$asset" "$app/sce_sys/$asset"
 done
 [[ ! -d $root/assets ]] || cp -a "$root/assets" "$app/assets"
+# Directory listing returns nothing under /app0 on the console, so each
+# audio folder carries an index of its files (read by save::list_files).
+for dir in "$app/assets/audio/music" "$app"/assets/audio/sfx/*/; do
+    [[ -d $dir ]] || continue
+    (cd "$dir" && find . -maxdepth 1 -type f ! -name index.txt -printf '%f\n' | LC_ALL=C sort > index.txt)
+done
 
 [[ -f $root/runtime/libc.prx ]] || bash "$root/tools/rebuild-libc.sh"
 (cd "$root/runtime" && sha256sum --check --strict libc.prx.sha256)
@@ -249,27 +300,10 @@ PY
 done
 "$tool" self --inspect --file "$app/eboot.bin"
 
-if [[ $format == ffpkg || $format == all ]]; then
-    ufs2tool=$(bash "$root/tools/setup-packaging-dependencies.sh" ffpkg)
-    rm -f -- "$dist/$title_id.ffpkg"
-    "$ufs2tool" makefs -S 4096 -b 20% -t ffs \
-        -o version=2,bsize=32768,fsize=4096,minfree=0,softupdates=0,optimization=space \
-        "$dist/$title_id.ffpkg" "$app"
-    python3 - "$dist/$title_id.ffpkg" <<'PY'
-import struct, sys
-with open(sys.argv[1], "rb") as stream:
-    stream.seek(0x1055c)
-    if struct.unpack("<I", stream.read(4))[0] != 0x19540119:
-        raise SystemExit("FFPKG is missing the UFS2 superblock magic")
-PY
-fi
-if [[ $format == ffpfsc || $format == all ]]; then
-    mkpfs=$(bash "$root/tools/setup-packaging-dependencies.sh" ffpfsc)
-    rm -f -- "$dist/$title_id.ffpfsc"
-    "$mkpfs" pack folder --no-adjust-output-file-extension \
-        --version PS5 --verify "$app" "$dist/$title_id.ffpfsc"
-fi
+printf '==> [zip] Archiving the application folder\n'
+(cd "$dist" && python3 -m zipfile -c "$title_id.zip" "$title_id")
+# Every entry stored as 0777: the console only starts an app whose files are open to all.
+python3 "$root/tools/zip-open-modes.py" "$dist/$title_id.zip"
 
 printf 'Build complete.\nApp folder: %s\n' "$app"
-[[ $format != ffpkg && $format != all ]] || printf 'FFPKG:     %s\n' "$dist/$title_id.ffpkg"
-[[ $format != ffpfsc && $format != all ]] || printf 'FFPFSC:    %s\n' "$dist/$title_id.ffpfsc"
+printf 'Folder ZIP: %s\n' "$dist/$title_id.zip"

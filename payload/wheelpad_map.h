@@ -9,6 +9,10 @@
 
 #include "g29_layout.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* ---------------------------------------------------------------- DualSense side */
 
 /* Button bits as the virtual pad report carries them (from AnyController, GPL-3.0). */
@@ -124,8 +128,13 @@ void preset_defaults(wheel_preset *p, const char *name);
  * 'bad' (may be NULL). */
 int preset_parse(const char *text, wheel_preset *p, char *bad, size_t cap);
 
-/* Writes the preset back out as a file preset_parse reads (used by the tests). */
+/* Writes the preset back out as a file preset_parse reads (the WheelPad app saves edits this way). */
 size_t preset_format(const wheel_preset *p, char *out, size_t cap);
+
+/* The DualSense targets a mapping can name, in the order the app lists them; the last is "none" (bits 0).
+ * preset_target returns NULL past the end. */
+size_t preset_target_count(void);
+const char *preset_target(size_t i, uint32_t *bits);
 
 typedef struct {
     const char *name, *text;
@@ -154,3 +163,7 @@ typedef struct {
 
 /* Returns the number of lines that weren't understood. */
 int wheelpad_conf_parse(const char *text, wheelpad_conf *c);
+
+#ifdef __cplusplus
+}
+#endif

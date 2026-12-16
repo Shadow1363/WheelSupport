@@ -4,6 +4,7 @@
 
 .local/
 .deps/
+results/
 .env
 __pycache__/
 *.pyc
@@ -21,5 +22,12 @@ dist/
 *.sprx
 *.prx
 *.pkg
-# The template's ignore list plus the bundled payload copy.
-assets/wheelpad.elf
+
+# The build container's home and the local decision log
+.home/
+/docs/decision-log.md
+# Windows download markers
+*:Zone.Identifier
+
+# Clang x86-64 builtins fetched by docker/x86-builtins.sh
+docker/libclang_rt.builtins-x86_64.a

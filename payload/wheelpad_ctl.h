@@ -15,6 +15,10 @@
 
 #include "wheelpad_map.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define WHEELPAD_VERSION "3.0.0"
 #define WHEELPAD_CTL_PORT 47329
 #define WHEELPAD_CTL_MAX_REQUEST 16384
@@ -52,3 +56,7 @@ size_t wheelpad_ctl_handle(const ctl_store *s, const char *req, size_t len, char
 
 /* Removes every "title = <title>" line from text (in place). Returns how many were removed. */
 int ctl_remove_title(char *text, const char *title);
+
+#ifdef __cplusplus
+}
+#endif

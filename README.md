@@ -4,9 +4,9 @@
 
 ## WheelPad: the G29 as a DualSense
 
-`wheelpad.elf` reads the wheel over USB and feeds a **virtual DualSense**, so the home screen and games see a normal controller. It doesn't touch games, system processes or `libScePad`. It only reads which game is running, to pick a preset.
+`wheelpad.elf` reads the wheel over USB and feeds a **virtual DualSense**, so the home screen and games see a normal controller. It doesn't touch games, system processes or `libScePad`. It only reads which game is running, to pick a preset. Since 3.0 it also answers the WheelPad app on `127.0.0.1:47329`: loopback only, so nothing on your network can reach it (`payload/wheelpad_ctl.h` has the protocol).
 
-**As an app (PPSA91290):** extract `PPSA91290.zip` from the [releases](https://github.com/Shadow1363/WheelSupport/releases) into `/data/homebrew/` with ShadowMountPlus running, then open **WheelPad** from the home screen. It sends the bundled `wheelpad.elf` to your ELF loader on port 9021 and says whether that worked. See [app/README.md](app/README.md).
+**As an app (PPSA91290):** extract `PPSA91290.zip` from the [releases](https://github.com/Shadow1363/WheelSupport/releases) into `/data/homebrew/` with ShadowMountPlus running, open **WheelPad** from the home screen and press X on **Start WheelPad**. The app then sets WheelPad up without FTP: pick the preset in use, give games their presets, make and edit presets with sliders and a live steering graph (changes apply at once, even mid-race), and test the wheel live. See [app/README.md](app/README.md).
 
 **As a payload:**
 
@@ -22,7 +22,7 @@
 
 ### Presets
 
-The first run writes them to `/data/wheelprobe/presets/`. Edit them over FTP; a saved file applies a second after the upload finishes, even mid-game. A file with a line WheelPad doesn't understand is not applied (a toast quotes the line) and the preset keeps its previous version.
+The first run writes them to `/data/wheelprobe/presets/`. Edit them in the app, or over FTP; a saved file applies a second after the upload finishes, even mid-game. A file with a line WheelPad doesn't understand is not applied (a toast quotes the line) and the preset keeps its previous version.
 
 | Preset | Picked for | Steering | Pedals | Paddles |
 | --- | --- | --- | --- | --- |
@@ -120,6 +120,7 @@ Replays a real console capture through the decoder:
 cc -Ipayload tests/test_g29_layout.c payload/g29_layout.c -o /tmp/t && /tmp/t tests/raw.txt
 cc -Ipayload tests/test_padscan_logic.c payload/padscan_logic.c -o /tmp/p && /tmp/p
 cc -Ipayload tests/test_wheelpad_map.c payload/wheelpad_map.c -lm -o /tmp/w && /tmp/w tests/raw.txt
+cc -Ipayload tests/test_wheelpad_ctl.c payload/wheelpad_ctl.c payload/wheelpad_map.c -lm -o /tmp/c && /tmp/c
 ```
 
 ### HookProbe standalone USB test
