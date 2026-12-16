@@ -76,3 +76,16 @@ The BlackBear icon, selection artwork, and default selection track
 is titled `Night Drive`.
 
 No proprietary runtime module, encryption key, or game file is included.
+
+## WheelPad changes to the native tooling
+
+`tooling/native/sce_module_writer.cpp`, `self_container.cpp` and `ps5-pie.ld` come from
+[ps5-signal-companion](https://github.com/Marice/ps5-signal-companion) v00.006.000
+(commit `97c2d53bf15d57d7d1d624ee62cd70122c6c1570`, GPL-3.0-or-later). Its
+`sce_module_writer.cpp` starts the RELRO mapping at `.data.rel.ro` when that section
+exists (the template took it from the GOT, so the mapped segment's file offset and
+address disagreed and the console refused to start the app), and rejects any mapped
+segment whose file offset and address are incongruent. Those files carry portions
+derived from [SharpProspero](https://github.com/SvenGDK/SharpProspero) (Copyright (C)
+2026 SvenGDK, GPL-3.0). The memory fields in `sce_sys/param.json` (`amm`, `attribute`,
+`attribute3`, `kernel`) are Signal Companion's.
