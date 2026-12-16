@@ -6,6 +6,10 @@
 
 `wheelpad.elf` reads the wheel over USB and feeds a **virtual DualSense**, so the home screen and games see a normal controller. It doesn't touch games, system processes or `libScePad`. It only reads which game is running, to pick a preset.
 
+**As an app (PPSA91290):** extract `PPSA91290.zip` from the [releases](https://github.com/Shadow1363/WheelSupport/releases) into `/data/homebrew/` with ShadowMountPlus running, then open **WheelPad** from the home screen. It sends the bundled `wheelpad.elf` to your ELF loader on port 9021 and says whether that worked. See [app/README.md](app/README.md).
+
+**As a payload:**
+
 1. Set the G29 to **PS4**, connect power and USB, and let it finish its calibration spin.
 2. Send the payload:
    ```bash
