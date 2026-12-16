@@ -2,40 +2,51 @@
 
 ## WheelPad: the G29 as a DualSense
 
-`wheelpad.elf` reads the wheel over USB and feeds a **virtual DualSense**, so the home screen and games see a normal controller. It doesn't touch games, system processes or `libScePad`. **Not tried on a console yet**: the mapping is tested on the Mac, and the virtual controller interface (`/dev/hid`) is the one AnyController reports working on 13.60.
+`wheelpad.elf` reads the wheel over USB and feeds a **virtual DualSense**, so the home screen and games see a normal controller. It doesn't touch games, system processes or `libScePad`. It only reads which game is running, to pick a preset.
 
-1. Set the G29 to **PS4**, connect power and USB, and let it finish its calibration spin. Stay on the home screen.
+1. Set the G29 to **PS4**, connect power and USB, and let it finish its calibration spin.
 2. Send the payload:
    ```bash
    nc -q0 <ps5-ip> 9021 < payload/wheelpad.elf
    ```
 3. Wait for the "G29 connected" toast, press Cross on the wheel, and pick your user if the console asks.
-4. Try the menus first, then a game. **If a game ignores the wheel, turn off the real DualSense**: the game may be following that one.
-5. To stop it, create `/data/wheelprobe/stop` over FTP. That removes the virtual controller and hands the wheel back. Sending the payload again replaces the running copy. It doesn't survive a restart, and probably not rest mode.
+4. Start a game. A toast names the preset it picked, for example "gta6 preset for PPSA38500".
+5. **If a game ignores the wheel, turn off the real DualSense**: the game may be following that one.
+6. To stop it, create `/data/wheelprobe/stop` over FTP. That removes the virtual controller and hands the wheel back. Sending the payload again replaces the running copy. It doesn't survive a restart.
 
-| Wheel | DualSense |
+### Presets
+
+The first run writes them to `/data/wheelprobe/presets/`. Edit them over FTP; a saved file applies a second after the upload finishes, even mid-game. A file with a line WheelPad doesn't understand is not applied (a toast quotes the line) and the preset keeps its previous version.
+
+| Preset | Picked for | Steering | Pedals | Paddles |
+| --- | --- | --- | --- | --- |
+| `default` | Any other game | 360 degrees lock to lock | Gas R2, brake L2 (analog) | L1 / R1 |
+| `mariokart` | Prospero Eden (PPSA99016), so every Switch game in it | 150 degrees, min_stick 10 | Gas = Circle (Switch A), brake = Cross (Switch B), pressed at 15 % | L1 item / R1 drift |
+| `gta6` | GTA 6 (PPSA38500) | 240 degrees, min_stick 12 | Gas R2, brake L2, full brake at 85 % | **Guns**: L1 aim / R1 shoot from a car |
+
+Every other control is the same as in `default`: the button with the same label. The red dial press is the touchpad, turning it is D-pad left/right, Minus/Plus are the right stick left/right, and the clutch does nothing. Other presets start from `default.conf`, so a change there applies to all of them.
+
+- **Mario Kart:** the pedals are buttons because Mario Kart's accelerate and brake are. Eden is assumed to put Switch A on Circle and B on Cross. If the gas pedal brakes, swap the `gas` and `brake` lines in `mariokart.conf`.
+- **GTA 6:** on foot GTA aims with L2 and shoots with R2: the brake and gas pedals, or the wheel's own L2 and R2 buttons.
+- **New preset:** copy a file, rename it, and set `title =` to the game's ID (the toast shows it). Any wheel control can send any button, a stick direction, or several at once (`left_paddle = l1+r1`). The list of names is in `default.conf`.
+- **Force a preset:** `preset = gta6` in `/data/wheelprobe/wheelpad.conf` (`auto` picks by game).
+
+### Tuning, one value at a time
+
+| Problem | Change |
 | --- | --- |
-| Steering | Left stick, left/right |
-| Gas / brake | R2 / L2 (analog) |
-| Paddles | L1 / R1 |
-| L2 / R2 buttons | L2 / R2 fully pressed |
-| Face buttons, D-pad, L3, R3, Options, PS | The same |
-| Share | Create (this button bit is unconfirmed) |
-| Red dial press | Touchpad click |
-| Red dial turn | D-pad left / right, one press per click |
-| Minus / Plus | Right stick left / right (look around) |
-| Clutch | Not used |
+| Small turns do nothing | Raise `min_stick` by 3 |
+| Steering jumps near centre | Lower `min_stick` by 3 |
+| Steering too slow / too twitchy | Lower / raise `steer_range` by 30 |
+| More precision near centre, sharper at the edges | Raise `steer_curve` above 100; below 100 does the opposite |
+| Car wanders with the wheel centred | Raise `steer_dead` by 1 |
+| Need to floor the pedal for full power | Lower `gas_full` / `brake_full` |
 
-**Settings** are in `/data/wheelprobe/wheelpad.conf`, created on the first run. Changes apply within a second, even mid-game:
+### Lag
 
-| Setting | Default | Change it when |
-| --- | --- | --- |
-| `steer_range` | 360 | Steering is too slow (lower it) or too twitchy (raise it). Degrees, lock to lock. |
-| `steer_dead` | 2 | The car drifts with the wheel centred. Degrees each side. |
-| `min_stick` | 0 | The game ignores small turns. Try 10 to 25. Percent. |
-| `gas_full`, `brake_full` | 100 | You don't want to floor the pedal for full power. Percent of travel. |
+WheelPad wakes the moment the wheel sends a report and updates the virtual DualSense at a steady rate (`send_hz = 125` in `wheelpad.conf`, 30 to 250), always with the newest wheel state. A quick tap is never dropped between two updates. Every 10 seconds the log `/data/wheelprobe/wheelpad.txt` gets a `timing:` line: wheel reports a second, pad updates a second, the average and worst wheel-to-pad delay, and how often an update was late. **If it still lags, drive for 30 seconds, stop WheelPad and send me that log.** It shows whether the delay is in WheelPad or in the game. Also try `send_hz = 60` and `send_hz = 250` and say which felt better.
 
-There is no force feedback. If something goes wrong, the log is `/data/wheelprobe/wheelpad.txt`.
+There is no force feedback.
 
 ## Wheel probes
 
@@ -100,7 +111,7 @@ Replays a real console capture through the decoder:
 ```bash
 cc -Ipayload tests/test_g29_layout.c payload/g29_layout.c -o /tmp/t && /tmp/t tests/raw.txt
 cc -Ipayload tests/test_padscan_logic.c payload/padscan_logic.c -o /tmp/p && /tmp/p
-cc -Ipayload tests/test_wheelpad_map.c payload/wheelpad_map.c payload/wheel_map.c -o /tmp/w && /tmp/w tests/raw.txt
+cc -Ipayload tests/test_wheelpad_map.c payload/wheelpad_map.c -lm -o /tmp/w && /tmp/w tests/raw.txt
 ```
 
 ### HookProbe standalone USB test

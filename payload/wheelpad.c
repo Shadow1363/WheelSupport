@@ -3,19 +3,31 @@
  *
  * Reads the wheel over USB with exclusive access (the route wheelprobe-usb confirmed on 13.60) and feeds a
  * virtual DualSense registered through /dev/hid. It touches no game, no system process and not libScePad.
+ * The only thing it looks at outside itself is which game is running (process list + sceKernelGetAppInfo,
+ * read-only, as padscan does), to pick a preset.
  *
  * The /dev/hid interface (ioctls, descriptor, report layout) was found by FGG-XSense and is used here as
  * AnyController (GPL-3.0, tested by its author on 13.60) documents it.
  *
- * Files in /data/wheelprobe/: wheelpad.txt (log), wheelpad.conf (settings, re-read while running).
+ * Files in /data/wheelprobe/:
+ *   wheelpad.txt       log, with timing figures every 10 s while the wheel is connected
+ *   wheelpad.conf      which preset (auto = by the running game) and how often the pad is updated
+ *   presets/NAME.conf  one file per preset; edits apply within a second
  * To stop it: create /data/wheelprobe/stop. Sending the payload again replaces the running copy. */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <dev/usb/usb.h>
@@ -27,14 +39,17 @@
 
 #define PID_FILE PROBE_DIR "/wheelpad.pid"
 #define CONF_FILE PROBE_DIR "/wheelpad.conf"
+#define PRESET_DIR PROBE_DIR "/presets"
 #define STOP_FILE PROBE_DIR "/stop"
 
-#define RESEND_MS 8         /* the wheel only reports changes; a DualSense reports all the time */
 #define SCAN_MS 1000        /* between looks for a wheel */
 #define RETRY_MS 15000      /* after a failed open: each one resets the wheel, which may recalibrate */
 #define KEEP_PAD_MS 10000   /* a wheel unplugged for less than this keeps its virtual pad */
-#define HOUSEKEEPING_MS 500 /* stop file and settings checks */
+#define HOUSEKEEPING_MS 500 /* stop file, settings, presets and game checks */
+#define STATS_MS 10000      /* timing line in the log */
+#define TITLE_MS 2000       /* between looks at which game is running */
 #define MAX_ERRORS 50       /* in a row */
+#define MAX_PRESETS 16
 
 static volatile sig_atomic_t g_quit;
 
@@ -42,6 +57,13 @@ static void on_signal(int sig)
 {
     (void)sig;
     g_quit = 1;
+}
+
+static uint64_t now_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 }
 
 /* ---------------------------------------------------------------- virtual DualSense */
@@ -272,54 +294,267 @@ static int wheel_read(uint8_t *out)
     return rc < 0 ? rc : n;
 }
 
-/* ---------------------------------------------------------------- settings */
+/* ---------------------------------------------------------------- which game is running */
 
-static const char DEFAULT_CONF[] =
-    "# WheelPad settings. Save the file and they apply within a second, no restart needed.\n"
-    "\n"
-    "# Degrees of wheel rotation, lock to lock, for full left to full right stick (90-900). Lower = quicker.\n"
-    "steer_range = 360\n"
-    "# Degrees ignored on each side of centre (0-20).\n"
-    "steer_dead = 2\n"
-    "# Percent the stick jumps to as soon as you steer (0-50). Raise it if a game ignores small turns.\n"
-    "min_stick = 0\n"
-    "# Percent of pedal travel that counts as fully pressed (10-100).\n"
-    "gas_full = 100\n"
-    "brake_full = 100\n";
+/* sceKernelGetAppInfo layout (as used by PoorDS4 and padscan) */
+typedef struct {
+    uint32_t app_id;
+    uint64_t unknown1;
+    char title_id[14];
+    char unknown2[0x3c];
+} app_info_t;
+int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
 
-/* Re-reads the settings when the file has changed; writes the defaults if there is none. */
-static void load_settings(wheel_config *cfg)
+static pthread_mutex_t g_title_lock = PTHREAD_MUTEX_INITIALIZER;
+static char g_title[16]; /* "" while no game runs */
+
+/* Any "ABCD12345" title ID except system apps (NPXS...), as padscan does. */
+static int looks_like_game(const char *t)
 {
-    static time_t seen_time;
-    static off_t seen_size = -1;
-    struct stat st;
-    if (stat(CONF_FILE, &st) != 0) {
-        FILE *f = fopen(CONF_FILE, "w");
-        if (f) {
-            fputs(DEFAULT_CONF, f);
-            fclose(f);
-        }
-        if (stat(CONF_FILE, &st) != 0)
-            return;
+    if (!strncmp(t, "NPXS", 4))
+        return 0;
+    for (int i = 0; i < 9; i++)
+        if (i < 4 ? (t[i] < 'A' || t[i] > 'Z') : (t[i] < '0' || t[i] > '9'))
+            return 0;
+    return 1;
+}
+
+static void find_game(char *out, size_t cap)
+{
+    out[0] = 0;
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
+    size_t len = 0;
+    if (sysctl(mib, 4, NULL, &len, NULL, 0) != 0 || !len)
+        return;
+    len += len / 4;
+    uint8_t *b = malloc(len);
+    if (!b || sysctl(mib, 4, b, &len, NULL, 0) != 0) {
+        free(b);
+        return;
     }
-    if (st.st_mtime == seen_time && st.st_size == seen_size)
-        return;
-    char text[4096];
-    FILE *f = fopen(CONF_FILE, "r");
+    for (size_t off = 0; off + sizeof(int) <= len;) {
+        const struct kinfo_proc *p = (const struct kinfo_proc *)(b + off);
+        if (p->ki_structsize <= 0)
+            break;
+        off += (size_t)p->ki_structsize;
+        if (p->ki_pid <= 1 || p->ki_pid == getpid())
+            continue;
+        app_info_t info;
+        memset(&info, 0, sizeof(info));
+        if (sceKernelGetAppInfo(p->ki_pid, &info) != 0)
+            continue;
+        info.title_id[sizeof(info.title_id) - 1] = 0;
+        if (looks_like_game(info.title_id)) {
+            snprintf(out, cap, "%s", info.title_id);
+            break;
+        }
+    }
+    free(b);
+}
+
+/* Its own thread, so the process walk never holds up the wheel. */
+static void *title_thread(void *arg)
+{
+    (void)arg;
+    while (!g_quit) {
+        char t[16];
+        find_game(t, sizeof(t));
+        pthread_mutex_lock(&g_title_lock);
+        memcpy(g_title, t, sizeof(g_title));
+        pthread_mutex_unlock(&g_title_lock);
+        for (int i = 0; i < TITLE_MS / 100 && !g_quit; i++)
+            usleep(100000);
+    }
+    return NULL;
+}
+
+static void current_title(char *out)
+{
+    pthread_mutex_lock(&g_title_lock);
+    memcpy(out, g_title, sizeof(g_title));
+    pthread_mutex_unlock(&g_title_lock);
+}
+
+/* ---------------------------------------------------------------- settings and presets */
+
+static const char DEFAULT_CONF[] = "# WheelPad. Save the file and changes apply within a second.\n"
+                                   "\n"
+                                   "# Which preset from presets/: auto picks it by the running game\n"
+                                   "# (the title = lines in each preset), else default.\n"
+                                   "preset = auto\n"
+                                   "\n"
+                                   "# Virtual DualSense updates a second, 30-250. If steering lags, try 60 or 250\n"
+                                   "# and say which felt better.\n"
+                                   "send_hz = 125\n";
+
+static int read_file(const char *path, char *buf, size_t cap)
+{
+    FILE *f = fopen(path, "r");
     if (!f)
-        return;
-    const size_t n = fread(text, 1, sizeof(text) - 1, f);
+        return -1;
+    const size_t n = fread(buf, 1, cap - 1, f);
     fclose(f);
-    text[n] = 0;
-    seen_time = st.st_mtime;
-    seen_size = st.st_size;
-    pad_settings s = PAD_SETTINGS_DEFAULT;
-    const int bad = pad_settings_parse(text, &s);
-    *cfg = pad_settings_config(&s);
-    probe_log("settings: steer_range %d, steer_dead %d, min_stick %d, gas_full %d, brake_full %d\n", s.steer_range,
-              s.steer_dead, s.min_stick, s.gas_full, s.brake_full);
-    if (bad)
-        probe_notify("WheelPad: %d line(s) in wheelpad.conf not understood, skipped", bad);
+    buf[n] = 0;
+    return (int)n;
+}
+
+static void write_file(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "w");
+    if (f) {
+        fputs(text, f);
+        fclose(f);
+    }
+}
+
+/* Size + mtime of a file, to notice edits. 0 if it is missing. */
+static uint64_t file_stamp(const char *path)
+{
+    struct stat st;
+    if (stat(path, &st) != 0)
+        return 0;
+    return (uint64_t)st.st_mtime * 1000003u + (uint64_t)st.st_size + 1;
+}
+
+/* First run of this version: writes the built-in presets that aren't there yet, and moves a wheelpad.conf
+ * from the version before presets out of the way. */
+static void install_files(void)
+{
+    mkdir(PRESET_DIR, 0777);
+    for (size_t i = 0; i < BUILTIN_PRESET_COUNT; i++) {
+        char path[128];
+        snprintf(path, sizeof(path), PRESET_DIR "/%s.conf", BUILTIN_PRESETS[i].name);
+        if (!file_stamp(path))
+            write_file(path, BUILTIN_PRESETS[i].text);
+    }
+    char text[4096];
+    if (read_file(CONF_FILE, text, sizeof(text)) >= 0 && !strstr(text, "preset")) {
+        rename(CONF_FILE, CONF_FILE ".old");
+        probe_log("settings: old wheelpad.conf kept as wheelpad.conf.old; steering settings now live in presets/\n");
+    }
+    if (!file_stamp(CONF_FILE))
+        write_file(CONF_FILE, DEFAULT_CONF);
+}
+
+static wheel_preset g_presets[MAX_PRESETS];
+static int g_npresets;
+
+static uint64_t presets_stamp(void)
+{
+    uint64_t sum = 0;
+    DIR *d = opendir(PRESET_DIR);
+    if (!d)
+        return 0;
+    for (struct dirent *e; (e = readdir(d));) {
+        char path[160];
+        snprintf(path, sizeof(path), PRESET_DIR "/%s", e->d_name);
+        sum = sum * 31 + file_stamp(path) + (uint64_t)e->d_namlen;
+    }
+    closedir(d);
+    return sum;
+}
+
+static const wheel_preset *find_preset(const wheel_preset *list, int n, const char *name)
+{
+    for (int i = 0; i < n; i++)
+        if (!strcmp(list[i].name, name))
+            return &list[i];
+    return NULL;
+}
+
+/* default.conf first: the other presets start from it, so a change there applies to all of them.
+ * A file with a line that isn't understood (a typo, or an upload cut short) is not applied: the preset keeps
+ * what it had before, so a bad edit never leaves the wheel half-mapped. */
+static void load_presets(void)
+{
+    static char text[8192];
+    static wheel_preset old[MAX_PRESETS];
+    char bad[200];
+    const int nold = g_npresets;
+    memcpy(old, g_presets, sizeof(old));
+
+    wheel_preset base;
+    preset_defaults(&base, "default");
+    if (read_file(PRESET_DIR "/default.conf", text, sizeof(text)) >= 0) {
+        const int n = preset_parse(text, &base, bad, sizeof(bad));
+        if (n) {
+            const wheel_preset *keep = find_preset(old, nold, "default");
+            probe_notify("WheelPad: default.conf not applied, %d line(s) not understood: %s", n, bad);
+            if (keep)
+                base = *keep;
+            else
+                preset_defaults(&base, "default");
+        }
+    }
+    g_presets[0] = base;
+    g_npresets = 1;
+    base.ntitles = 0;
+    memset(base.titles, 0, sizeof(base.titles));
+
+    DIR *d = opendir(PRESET_DIR);
+    for (struct dirent *e; d && (e = readdir(d)) && g_npresets < MAX_PRESETS;) {
+        const size_t len = strlen(e->d_name);
+        if (len < 6 || len - 5 >= PRESET_NAME_LEN || strcmp(e->d_name + len - 5, ".conf") ||
+            !strcmp(e->d_name, "default.conf"))
+            continue;
+        char path[160];
+        snprintf(path, sizeof(path), PRESET_DIR "/%s", e->d_name);
+        if (read_file(path, text, sizeof(text)) < 0)
+            continue;
+        wheel_preset *p = &g_presets[g_npresets];
+        *p = base;
+        snprintf(p->name, sizeof(p->name), "%.*s", (int)(len - 5), e->d_name);
+        const int n = preset_parse(text, p, bad, sizeof(bad));
+        if (n) {
+            const wheel_preset *keep = find_preset(old, nold, p->name);
+            probe_notify("WheelPad: %s not applied, %d line(s) not understood: %s%s", e->d_name, n, bad,
+                         keep ? ". Keeping the previous version" : "");
+            if (!keep)
+                continue;
+            *p = *keep;
+        }
+        g_npresets++;
+    }
+    if (d)
+        closedir(d);
+    for (int i = 0; i < g_npresets; i++) {
+        const wheel_preset *p = &g_presets[i];
+        probe_log("preset %s: %d title(s)%s%s, steer_range %d, steer_dead %d, min_stick %d, steer_curve %d\n",
+                  p->name, p->ntitles, p->ntitles ? " first " : "", p->ntitles ? p->titles[0] : "", p->steer_range,
+                  p->steer_dead, p->min_stick, p->steer_curve);
+    }
+}
+
+/* Like the presets: a file with a line that isn't understood leaves the settings as they were. */
+static wheelpad_conf load_conf(const wheelpad_conf *previous)
+{
+    wheelpad_conf c = WHEELPAD_CONF_DEFAULT;
+    char text[4096];
+    if (read_file(CONF_FILE, text, sizeof(text)) >= 0) {
+        const int bad = wheelpad_conf_parse(text, &c);
+        if (bad) {
+            probe_notify("WheelPad: wheelpad.conf not applied, %d line(s) not understood", bad);
+            c = previous ? *previous : (wheelpad_conf)WHEELPAD_CONF_DEFAULT;
+        }
+    }
+    probe_log("settings: preset %s, send_hz %d\n", c.preset, c.send_hz);
+    return c;
+}
+
+/* The preset to use now: the one wheelpad.conf names, else the one for the running game. */
+static int choose_preset(const wheelpad_conf *c, const char *title)
+{
+    static char warned[PRESET_NAME_LEN];
+    if (strcmp(c->preset, "auto")) {
+        for (int i = 0; i < g_npresets; i++)
+            if (!strcmp(g_presets[i].name, c->preset))
+                return i;
+        if (strcmp(warned, c->preset)) {
+            snprintf(warned, sizeof(warned), "%s", c->preset);
+            probe_notify("WheelPad: no preset called %s in presets/, picking by game instead", c->preset);
+        }
+    }
+    return preset_for_title(g_presets, g_npresets, title);
 }
 
 /* ---------------------------------------------------------------- one copy at a time */
@@ -349,33 +584,106 @@ static void replace_running_copy(void)
     }
 }
 
+/* ---------------------------------------------------------------- timing figures */
+
+typedef struct {
+    uint64_t since;
+    unsigned reports, sends, send_errors, wakes, idle_wakes;
+    uint64_t lag_sum, lag_max;  /* wheel change -> sent to the pad, us */
+    unsigned lag_n;
+    uint64_t ioctl_max, late_max; /* HID_INSERT_DATA time; how late a send was against its slot, us */
+    unsigned late_4ms;            /* sends more than 4 ms late */
+} timing;
+
+static void timing_log(timing *t, uint64_t now, int use_poll, int hz)
+{
+    const double secs = (now - t->since) / 1e6;
+    if (secs > 0)
+        probe_log("timing: %.0f wheel reports/s, %.0f pad updates/s (%d asked), wheel->pad lag avg %.1f ms max %.1f "
+                  "ms, pad call max %.2f ms, late max %.2f ms (%u over 4 ms), %s wake (%u wakes, %u empty), %u send errors\n",
+                  t->reports / secs, t->sends / secs, hz, t->lag_n ? t->lag_sum / 1000.0 / t->lag_n : 0.0,
+                  t->lag_max / 1000.0, t->ioctl_max / 1000.0, t->late_max / 1000.0, t->late_4ms, use_poll ? "poll" : "timer",
+                  t->wakes, t->idle_wakes, t->send_errors);
+    memset(t, 0, sizeof(*t));
+    t->since = now;
+}
+
 /* ---------------------------------------------------------------- main loop */
 
 static int run(void)
 {
-    wheel_config cfg = WHEEL_DEFAULTS;
-    pad_state state = PAD_NEUTRAL;
+    wheelpad_conf conf = load_conf(NULL);
+    uint64_t conf_stamp = file_stamp(CONF_FILE), dir_stamp = presets_stamp();
+    uint64_t conf_seen = conf_stamp, dir_seen = dir_stamp, conf_seen_at = 0, dir_seen_at = 0;
+    load_presets();
+    int active = -1;
+    char title[16] = "", shown_title[16] = "-";
+
+    wheel_input in;
+    memset(&in, 0, sizeof(in));
+    in.steer = 32768;
+    int have_input = 0;
+    uint32_t latched = 0; /* buttons pressed since the last pad update, so a quick tap is never lost */
+    uint64_t changed_at = 0; /* first wheel change not yet sent to the pad */
     dial_state dial;
     memset(&dial, 0, sizeof(dial));
-    uint64_t next_scan = 0, next_check = 0, last_send = 0, lost_at = 0;
+
+    uint64_t now = now_us();
+    uint64_t next_scan = 0, next_check = 0, next_send = now, lost_at = 0;
+    uint64_t period = 1000000u / (unsigned)conf.send_hz;
     unsigned reports = 0;
-    int told_waiting = 0, told_failed = 0, send_errors = 0;
-    uint32_t last_buttons = 0;
+    int told_waiting = 0, told_failed = 0, send_errors = 0, use_poll = 1, empty_in_row = 0;
+    timing tm;
+    memset(&tm, 0, sizeof(tm));
+    tm.since = now;
 
     while (!g_quit) {
-        const uint64_t now = probe_ms();
+        now = now_us();
+
         if (now >= next_check) {
-            next_check = now + HOUSEKEEPING_MS;
+            next_check = now + HOUSEKEEPING_MS * 1000u;
             if (probe_stop_requested())
                 break;
-            load_settings(&cfg);
+            const uint64_t cs = file_stamp(CONF_FILE), ds = presets_stamp();
+            /* An edited file is read once it has stopped changing for a second, so an FTP upload in
+             * progress is never applied half-written. */
+            if (cs != conf_seen) {
+                conf_seen = cs;
+                conf_seen_at = now;
+            }
+            if (ds != dir_seen) {
+                dir_seen = ds;
+                dir_seen_at = now;
+            }
+            if (cs != conf_stamp && now - conf_seen_at >= 1000000u) {
+                conf_stamp = cs;
+                conf = load_conf(&conf);
+                period = 1000000u / (unsigned)conf.send_hz;
+                active = -1;
+            }
+            if (ds != dir_stamp && now - dir_seen_at >= 1000000u) {
+                dir_stamp = ds;
+                load_presets();
+                active = -1;
+            }
+            current_title(title);
+            const int want = choose_preset(&conf, title);
+            if (want != active || strcmp(title, shown_title)) {
+                if (want != active)
+                    probe_notify("WheelPad: %s preset%s%s", g_presets[want].name, title[0] ? " for " : "", title);
+                probe_log("game: %s, preset %s\n", title[0] ? title : "none", g_presets[want].name);
+                active = want;
+                memcpy(shown_title, title, sizeof(shown_title));
+            }
+            if (g_usb >= 0 && now - tm.since >= STATS_MS * 1000u)
+                timing_log(&tm, now, use_poll, conf.send_hz);
         }
 
         if (g_usb < 0 && now >= next_scan) {
-            next_scan = now + SCAN_MS;
+            next_scan = now + SCAN_MS * 1000u;
             const int rc = wheel_open();
             if (rc < 0)
-                next_scan = now + RETRY_MS;
+                next_scan = now + RETRY_MS * 1000u;
             if (rc > 0 && !told_waiting) {
                 told_waiting = 1;
                 probe_notify("WheelPad: waiting for the G29. Switch on PS4, power and USB connected");
@@ -389,60 +697,121 @@ static int run(void)
                 }
                 told_waiting = told_failed = 0;
                 lost_at = 0;
+                memset(&tm, 0, sizeof(tm));
+                tm.since = now;
                 probe_notify("WheelPad: G29 connected as a DualSense. Press X on the wheel and pick your user");
             }
         }
 
         if (g_usb >= 0) {
             uint8_t r[G29_REPORT_LEN];
-            int n = 0;
-            for (int i = 0; i < 16 && (n = wheel_read(r)) > 0; i++)
-                if (g29_to_dualsense(r, (size_t)n, &cfg, &state)) {
-                    if (!reports++)
-                        probe_log("wheel: first report received\n");
-                    dial_report(&dial, r);
-                    last_send = 0; /* something changed: send now */
-                    if (state.buttons & ~last_buttons) {
-                        /* a press must reach the pad even if its release is already in the queue */
-                        pad_state s = state;
-                        s.buttons |= dial_buttons(&dial, now);
-                        (void)vpad_send(&s);
-                    }
-                    last_buttons = state.buttons;
+            int n = 0, got = 0;
+            for (int i = 0; i < 16 && (n = wheel_read(r)) > 0; i++) {
+                wheel_input w;
+                if (!g29_read(r, (size_t)n, &w))
+                    continue;
+                if (!reports++)
+                    probe_log("wheel: first report received\n");
+                tm.reports++;
+                got = 1;
+                dial_report(&dial, &w);
+                latched |= w.held;
+                if (!have_input || memcmp(&w, &in, sizeof(w)))
+                    changed_at = changed_at ? changed_at : now;
+                in = w;
+                have_input = 1;
+            }
+            if (use_poll) {
+                /* poll() said "ready" but nothing came: if that keeps happening it isn't a real wake-up */
+                empty_in_row = got || n < 0 ? 0 : empty_in_row + 1;
+                if (empty_in_row > 2000) {
+                    use_poll = 0;
+                    probe_log("wheel: poll() keeps waking with no report; using the timer instead\n");
                 }
+            }
             if (n < 0) {
                 probe_log("wheel: lost (error %d) after %u reports\n", n, reports);
                 wheel_close(0);
-                state = PAD_NEUTRAL; /* never leave the gas or a button held */
+                memset(&in, 0, sizeof(in)); /* never leave the gas or a button held */
+                in.steer = 32768;
+                have_input = 0;
+                latched = 0;
+                changed_at = 0;
                 memset(&dial, 0, sizeof(dial));
-                last_buttons = 0;
-                last_send = 0;
                 lost_at = now;
-                next_scan = now + SCAN_MS;
+                next_scan = now + SCAN_MS * 1000u;
             }
         }
 
-        if (g_pad >= 0 && lost_at && now - lost_at > KEEP_PAD_MS) {
+        if (g_pad >= 0 && lost_at && now - lost_at > KEEP_PAD_MS * 1000u) {
             vpad_remove();
             lost_at = 0;
             probe_notify("WheelPad: G29 disconnected. Plug it back in to carry on");
         }
 
-        if (g_pad >= 0 && now - last_send >= RESEND_MS) {
-            pad_state s = state;
-            s.buttons |= dial_buttons(&dial, now);
+        /* A steady update rate, always the newest wheel state. */
+        if (g_pad >= 0 && now >= next_send) {
+            if (now - next_send > tm.late_max)
+                tm.late_max = now - next_send;
+            tm.late_4ms += now - next_send > 4000;
+            next_send = now - next_send < period ? next_send + period : now + period;
+            wheel_input w = in;
+            w.held = (w.held | latched) & ~(SRC_BIT(SRC_DIAL_CW) | SRC_BIT(SRC_DIAL_CCW));
+            w.held |= dial_held(&dial, now / 1000);
+            latched = 0;
+            pad_state s;
+            wheel_map(&w, &g_presets[active], &s);
+            const uint64_t t0 = now_us();
             const int rc = vpad_send(&s);
-            last_send = now;
+            const uint64_t t1 = now_us();
+            if (t1 - t0 > tm.ioctl_max)
+                tm.ioctl_max = t1 - t0;
+            tm.sends++;
+            if (changed_at) {
+                tm.lag_sum += t1 - changed_at;
+                tm.lag_n++;
+                if (t1 - changed_at > tm.lag_max)
+                    tm.lag_max = t1 - changed_at;
+                changed_at = 0;
+            }
             if (rc == 0) {
                 send_errors = 0;
-            } else if (++send_errors == 1) {
-                probe_log("pad: HID_INSERT_DATA error %d\n", -rc);
-            } else if (send_errors >= MAX_ERRORS) {
-                probe_notify("WheelPad: the console stopped accepting input (error %d). Send the payload again", -rc);
-                return 1;
+            } else {
+                tm.send_errors++;
+                if (++send_errors == 1)
+                    probe_log("pad: HID_INSERT_DATA error %d\n", -rc);
+                else if (send_errors >= MAX_ERRORS) {
+                    probe_notify("WheelPad: the console stopped accepting input (error %d). Send the payload again",
+                                 -rc);
+                    return 1;
+                }
             }
         }
-        usleep(g_usb >= 0 ? 1000 : 10000);
+
+        /* Sleep until the next update is due, waking at once if the wheel sends a report first. */
+        now = now_us();
+        uint64_t wait = g_pad >= 0 ? (next_send > now ? next_send - now : 0) : 10000;
+        if (g_usb < 0 && wait > 10000)
+            wait = 10000;
+        if (wait > 50000)
+            wait = 50000;
+        if (!wait)
+            continue;
+        struct timespec ts = {0, (long)wait * 1000};
+        if (g_usb >= 0 && use_poll) {
+            struct pollfd pfd = {g_usb, POLLIN | POLLRDNORM, 0};
+            const int pr = ppoll(&pfd, 1, &ts, NULL);
+            tm.wakes++;
+            if (pr == 0)
+                tm.idle_wakes++;
+            if (pr < 0 && errno != EINTR) {
+                use_poll = 0;
+                probe_log("wheel: poll() error %d; using the timer instead\n", errno);
+            }
+        } else {
+            nanosleep(&ts, NULL);
+            tm.wakes++;
+        }
     }
     probe_log("done: %u wheel reports\n", reports);
     return 0;
@@ -453,12 +822,18 @@ int main(void)
     mkdir(PROBE_DIR, 0777);
     replace_running_copy();
     probe_log_open("wheelpad.txt");
-    probe_log("WheelPad starting (pid %d)\n", getpid());
+    probe_log("WheelPad 2 (presets) starting (pid %d)\n", getpid());
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     signal(SIGHUP, on_signal);
     signal(SIGPIPE, SIG_IGN);
     probe_raise_rights();
+    install_files();
+
+    pthread_t tid;
+    const int have_thread = pthread_create(&tid, NULL, title_thread, NULL) == 0;
+    if (!have_thread)
+        probe_log("game: cannot start the game watcher; presets go by wheelpad.conf only\n");
 
     int rc = 1;
     g_hid = open("/dev/hid", O_RDWR);
@@ -467,10 +842,13 @@ int main(void)
     else
         rc = run();
 
+    g_quit = 1;
     vpad_remove();
     wheel_close(1);
     if (g_hid >= 0)
         close(g_hid);
+    if (have_thread)
+        pthread_join(tid, NULL);
     probe_notify("WheelPad: stopped%s", rc ? " after an error. Log: /data/wheelprobe/wheelpad.txt" : ", wheel handed back");
     unlink(STOP_FILE);
     unlink(PID_FILE);

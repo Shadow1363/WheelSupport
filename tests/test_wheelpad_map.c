@@ -16,131 +16,252 @@ static void rest(uint8_t *r)
     memset(r + 45, 0xff, 6);
 }
 
-static pad_state map(const uint8_t *r, const wheel_config *c)
+static pad_state map(const uint8_t *r, const wheel_preset *p)
 {
-    pad_state p;
-    assert(g29_to_dualsense(r, 64, c, &p));
-    return p;
+    wheel_input in;
+    pad_state s;
+    assert(g29_read(r, 64, &in));
+    wheel_map(&in, p, &s);
+    return s;
 }
 
-static void expect_button(int byte, int value, uint32_t want, const wheel_config *c)
+static void expect_button(int byte, int value, uint32_t want, const wheel_preset *p)
 {
     uint8_t r[64];
     rest(r);
     r[byte] = (uint8_t)value;
-    assert(map(r, c).buttons == want);
+    const pad_state s = map(r, p);
+    if (s.buttons != want) {
+        fprintf(stderr, "byte %d = %#x: buttons %#x, want %#x\n", byte, value, s.buttons, want);
+        abort();
+    }
+}
+
+static wheel_preset builtin(const char *name)
+{
+    wheel_preset p;
+    preset_defaults(&p, name);
+    for (size_t i = 0; i < BUILTIN_PRESET_COUNT; i++)
+        if (!strcmp(BUILTIN_PRESETS[i].name, name)) {
+            char bad[256];
+            const int n = preset_parse(BUILTIN_PRESETS[i].text, &p, bad, sizeof(bad));
+            if (n) {
+                fprintf(stderr, "built-in %s: %d bad lines: %s\n", name, n, bad);
+                abort();
+            }
+            return p;
+        }
+    abort();
+}
+
+static void floor_pedal(uint8_t *r, int i)
+{
+    r[45 + 2 * i] = r[46 + 2 * i] = 0;
 }
 
 int main(int argc, char **argv)
 {
-    pad_settings s = PAD_SETTINGS_DEFAULT;
-    wheel_config c = pad_settings_config(&s);
+    wheel_preset d;
+    preset_defaults(&d, "default");
     uint8_t r[64];
     rest(r);
-    pad_state p = map(r, &c), n = PAD_NEUTRAL;
+    pad_state p = map(r, &d), n = PAD_NEUTRAL;
     assert(!memcmp(&p, &n, sizeof(p)));
 
+    /* the default.conf text says exactly what preset_defaults does */
+    wheel_preset fromfile = builtin("default");
+    assert(!memcmp(&fromfile, &d, sizeof(d)));
+    /* and formatting a preset reads back the same */
+    for (size_t i = 0; i < BUILTIN_PRESET_COUNT; i++) {
+        wheel_preset a = builtin(BUILTIN_PRESETS[i].name), b;
+        char text[4096];
+        assert(preset_format(&a, text, sizeof(text)) < sizeof(text));
+        preset_defaults(&b, BUILTIN_PRESETS[i].name);
+        assert(preset_parse(text, &b, NULL, 0) == 0 && !memcmp(&a, &b, sizeof(a)));
+    }
+
+    /* default: every button straight through */
     static const int hats[8][2] = {{0, PAD_UP}, {1, PAD_UP | PAD_RIGHT}, {2, PAD_RIGHT}, {3, PAD_RIGHT | PAD_DOWN},
                                    {4, PAD_DOWN}, {5, PAD_DOWN | PAD_LEFT}, {6, PAD_LEFT}, {7, PAD_LEFT | PAD_UP}};
     for (int i = 0; i < 8; i++)
-        expect_button(5, hats[i][0], (uint32_t)hats[i][1], &c);
-    expect_button(5, 0x18, PAD_SQUARE, &c);
-    expect_button(5, 0x28, PAD_CROSS, &c);
-    expect_button(5, 0x48, PAD_CIRCLE, &c);
-    expect_button(5, 0x88, PAD_TRIANGLE, &c);
-    expect_button(6, 0x01, PAD_L1, &c);
-    expect_button(6, 0x02, PAD_R1, &c);
-    expect_button(6, 0x04, PAD_L2, &c);
-    expect_button(6, 0x08, PAD_R2, &c);
-    expect_button(6, 0x10, PAD_CREATE, &c);
-    expect_button(6, 0x20, PAD_OPTIONS, &c);
-    expect_button(6, 0x40, PAD_L3, &c);
-    expect_button(6, 0x80, PAD_R3, &c);
-    expect_button(7, 0x01, PAD_PS, &c);
-    expect_button(54, 0x01, PAD_TOUCHPAD, &c);
+        expect_button(5, hats[i][0], (uint32_t)hats[i][1], &d);
+    expect_button(5, 0x18, PAD_SQUARE, &d);
+    expect_button(5, 0x28, PAD_CROSS, &d);
+    expect_button(5, 0x48, PAD_CIRCLE, &d);
+    expect_button(5, 0x88, PAD_TRIANGLE, &d);
+    expect_button(6, 0x01, PAD_L1, &d);
+    expect_button(6, 0x02, PAD_R1, &d);
+    expect_button(6, 0x04, PAD_L2, &d);
+    expect_button(6, 0x08, PAD_R2, &d);
+    expect_button(6, 0x10, PAD_CREATE, &d);
+    expect_button(6, 0x20, PAD_OPTIONS, &d);
+    expect_button(6, 0x40, PAD_L3, &d);
+    expect_button(6, 0x80, PAD_R3, &d);
+    expect_button(7, 0x01, PAD_PS, &d);
+    expect_button(54, 0x01, PAD_TOUCHPAD, &d);
+    rest(r);
+    r[54] = 0x08;
+    assert(map(r, &d).rx == 0);
+    r[54] = 0x10;
+    assert(map(r, &d).rx == 255);
+    r[54] = 0x18; /* both: cancel out */
+    assert(map(r, &d).rx == 128);
 
-    /* dial: three quick clockwise clicks become three separate presses of at least 50 ms */
-    dial_state d = {0};
+    /* default pedals: gas is analog R2, brake analog L2, clutch nothing */
+    rest(r);
+    floor_pedal(r, 0);
+    p = map(r, &d);
+    assert(p.r2 == 255 && p.l2 == 0 && p.buttons == PAD_R2);
+    rest(r);
+    r[47] = 0xff;
+    r[48] = 0xbf; /* brake a quarter down */
+    p = map(r, &d);
+    assert(p.l2 > 60 && p.l2 < 68 && p.buttons == PAD_L2);
+    rest(r);
+    floor_pedal(r, 2);
+    p = map(r, &d);
+    assert(!memcmp(&p, &n, sizeof(p)));
+
+    /* the dial: three quick clockwise clicks become three separate presses of at least 50 ms */
+    dial_state ds = {0};
+    wheel_input in;
     rest(r);
     for (int i = 0; i < 3; i++) {
         r[54] = 0x04;
-        dial_report(&d, r);
-        dial_report(&d, r); /* still held: not another click */
+        g29_read(r, 64, &in);
+        dial_report(&ds, &in);
+        dial_report(&ds, &in); /* still held: not another click */
         r[54] = 0;
-        dial_report(&d, r);
+        g29_read(r, 64, &in);
+        dial_report(&ds, &in);
     }
     int presses = 0, held = 0;
     uint32_t was = 0;
     for (uint64_t t = 1000; t < 2000; t++) {
-        const uint32_t b = dial_buttons(&d, t);
-        assert(b == 0 || b == PAD_RIGHT);
+        const uint32_t b = dial_held(&ds, t);
+        assert(b == 0 || b == SRC_BIT(SRC_DIAL_CW));
         presses += b && !was;
         held += b != 0;
         was = b;
     }
     assert(presses == 3 && held == 150 && !was);
-    r[54] = 0x02;
-    dial_report(&d, r);
-    assert(dial_buttons(&d, 3000) == PAD_LEFT && dial_buttons(&d, 3050) == 0);
-    rest(r);
-    r[54] = 0x08;
-    assert(map(r, &c).rx == 0);
-    r[54] = 0x10;
-    assert(map(r, &c).rx == 255);
+    in.held = SRC_BIT(SRC_DIAL_CCW);
+    dial_report(&ds, &in);
+    assert(dial_held(&ds, 3000) == SRC_BIT(SRC_DIAL_CCW) && dial_held(&ds, 3050) == 0);
+    in.held = SRC_BIT(SRC_DIAL_CW);
+    in.pedal[0] = in.pedal[1] = in.pedal[2] = 0;
+    in.steer = 32768;
+    wheel_map(&in, &d, &p);
+    assert(p.buttons == PAD_RIGHT);
 
-    /* pedals: gas is R2, brake is L2, clutch does nothing */
-    rest(r);
-    r[45] = r[46] = 0;
-    p = map(r, &c);
-    assert(p.r2 == 255 && p.l2 == 0 && p.buttons == PAD_R2);
-    rest(r);
-    r[47] = r[48] = 0;
-    p = map(r, &c);
-    assert(p.l2 == 255 && p.r2 == 0 && p.buttons == PAD_L2);
-    rest(r);
-    r[49] = r[50] = 0;
-    p = map(r, &c);
-    assert(!memcmp(&p, &n, sizeof(p)));
-
-    /* steering stays monotonic and reaches both ends for every allowed setting */
-    for (s.steer_range = 90; s.steer_range <= 900; s.steer_range += 10)
-        for (s.steer_dead = 0; s.steer_dead <= 20; s.steer_dead += 5)
-            for (s.min_stick = 0; s.min_stick <= 50; s.min_stick += 25) {
-                c = pad_settings_config(&s);
-                int last = -1;
-                rest(r);
-                for (int x = 0; x <= 0xffff; x += 15) {
-                    r[43] = (uint8_t)x;
-                    r[44] = (uint8_t)(x >> 8);
-                    p = map(r, &c);
-                    assert(p.lx >= last);
-                    last = p.lx;
-                    if (x == 0)
-                        assert(p.lx == 0);
+    /* steering stays monotonic, centred and reaches both ends for every allowed setting */
+    wheel_preset s = d;
+    for (s.steer_range = 90; s.steer_range <= 900; s.steer_range += 30)
+        for (s.steer_dead = 0; s.steer_dead <= 20; s.steer_dead += 10)
+            for (s.min_stick = 0; s.min_stick <= 50; s.min_stick += 25)
+                for (s.steer_curve = 40; s.steer_curve <= 250; s.steer_curve += 70) {
+                    int last = -1;
+                    rest(r);
+                    for (int x = 0; x <= 0xffff; x += 7) {
+                        r[43] = (uint8_t)x;
+                        r[44] = (uint8_t)(x >> 8);
+                        const int lx = map(r, &s).lx;
+                        assert(lx >= last);
+                        last = lx;
+                        if (x == 0)
+                            assert(lx == 0);
+                    }
+                    assert(last == 255);
+                    r[43] = 0;
+                    r[44] = 0x80;
+                    assert(map(r, &s).lx == 128);
                 }
-                assert(last == 255);
-            }
+    /* min_stick: a turn just past the dead zone already gives that much stick */
+    s = d;
+    s.min_stick = 20;
+    rest(r);
+    r[43] = 0x00;
+    r[44] = 0x83; /* 0x8300: ~5 degrees right */
+    assert(map(r, &s).lx >= 128 + 25);
+    /* curve below 100 gives more stick for the same small turn */
+    s = d;
+    const int straight = map(r, &s).lx;
+    s.steer_curve = 60;
+    assert(map(r, &s).lx > straight);
 
-    /* settings file */
-    s = PAD_SETTINGS_DEFAULT;
-    assert(pad_settings_parse("# hi\r\nsteer_range = 270 # ok\r\n\n  min_stick=20\ngas_full = 5\nbrake_full = 900", &s) == 0);
-    assert(s.steer_range == 270 && s.min_stick == 20 && s.gas_full == 10 && s.brake_full == 100 && s.steer_dead == 2);
-    assert(pad_settings_parse("nonsense\nfoo = 3\nsteer_dead = x\nsteer_range = 200 9\n", &s) == 4);
-    assert(s.steer_range == 270 && s.steer_dead == 2);
-    assert(!g29_to_dualsense(r, 63, &c, &p));
+    /* Mario Kart: pedals are Circle and Cross buttons, not triggers */
+    wheel_preset mk = builtin("mariokart");
+    assert(mk.ntitles == 1 && !strcmp(mk.titles[0], "PPSA99016") && mk.steer_range == 150);
+    rest(r);
+    floor_pedal(r, 0);
+    p = map(r, &mk);
+    assert(p.buttons == PAD_CIRCLE && p.r2 == 0 && p.l2 == 0);
+    rest(r);
+    r[45] = 0xff;
+    r[46] = 0xe0; /* gas 12 % down: not yet */
+    assert(map(r, &mk).buttons == 0);
+    r[46] = 0xc0; /* 25 %: pressed */
+    assert(map(r, &mk).buttons == PAD_CIRCLE);
+    rest(r);
+    floor_pedal(r, 1);
+    assert(map(r, &mk).buttons == PAD_CROSS);
+    expect_button(6, 0x02, PAD_R1, &mk); /* drift */
+    expect_button(5, 0x28, PAD_CROSS, &mk); /* the wheel's own buttons still work */
+
+    /* GTA 6: guns on the paddles, analog pedals */
+    wheel_preset gta = builtin("gta6");
+    assert(gta.ntitles == 1 && !strcmp(gta.titles[0], "PPSA38500"));
+    expect_button(6, 0x01, PAD_L1, &gta);
+    expect_button(6, 0x03, PAD_L1 | PAD_R1, &gta);
+    rest(r);
+    floor_pedal(r, 0);
+    assert(map(r, &gta).r2 == 255);
+    rest(r);
+    r[47] = 0xff;
+    r[48] = 0x20; /* brake 87 % down: already full */
+    assert(map(r, &gta).l2 == 255 && map(r, &d).l2 < 255);
+
+    /* choosing a preset by the running game */
+    wheel_preset all[3] = {gta, d, mk};
+    assert(preset_for_title(all, 3, "PPSA99016") == 2);
+    assert(preset_for_title(all, 3, "PPSA38500") == 0);
+    assert(preset_for_title(all, 3, "PPSA99303") == 1);
+    assert(preset_for_title(all, 3, "") == 1);
+
+    /* preset files: remaps, combos, bad lines reported, values clamped */
+    wheel_preset c = d;
+    char bad[256];
+    assert(preset_parse("# hi\r\n left_paddle = L1 + R2 # both\r\n\ngas=cross\nsteer_range = 5000\n"
+                        "title = ppsa12345\nclutch = rs_up\n",
+                        &c, bad, sizeof(bad)) == 0);
+    assert(c.map[SRC_LEFT_PADDLE] == (PAD_L1 | PAD_R2) && c.map[SRC_GAS] == PAD_CROSS && c.steer_range == 900);
+    assert(c.ntitles == 1 && !strcmp(c.titles[0], "PPSA12345") && c.map[SRC_CLUTCH] == OUT_RS_UP);
+    assert(preset_parse("nonsense\nfoo = 3\nsteer_dead = x\ncross = jump\ncross =\n", &c, bad, sizeof(bad)) == 5);
+    assert(strstr(bad, "\"cross = jump\"") && c.map[SRC_CROSS] == PAD_CROSS && c.steer_dead == 2);
+    rest(r);
+    r[6] = 0x01;
+    p = map(r, &c);
+    assert(p.buttons == (PAD_L1 | PAD_R2) && p.r2 == 255);
+
+    /* wheelpad.conf */
+    wheelpad_conf conf = WHEELPAD_CONF_DEFAULT;
+    assert(wheelpad_conf_parse("preset = gta6\nsend_hz = 1000\n", &conf) == 0);
+    assert(!strcmp(conf.preset, "gta6") && conf.send_hz == 250);
+    assert(wheelpad_conf_parse("preset = ../x\nsteer_range = 200\n", &conf) == 2 && !strcmp(conf.preset, "gta6"));
+
+    assert(!g29_read(r, 63, &in));
     r[0] = 2;
-    assert(!g29_to_dualsense(r, 64, &c, &p));
+    assert(!g29_read(r, 64, &in));
     puts("wheelpad mapping passed");
 
     if (argc < 2)
         return 0;
+    /* replay a real capture through the default and Mario Kart presets */
     FILE *f = fopen(argv[1], "r");
     assert(f);
-    s = PAD_SETTINGS_DEFAULT;
-    c = pad_settings_config(&s);
     char line[1024];
     unsigned count = 0;
-    uint32_t buttons = 0;
+    uint32_t buttons = 0, mk_buttons = 0;
     dial_state rd = {0};
     int lo = 255, hi = 0, l2 = 0, r2 = 0, rlo = 128, rhi = 128;
     while (fgets(line, sizeof(line), f)) {
@@ -155,23 +276,27 @@ int main(int argc, char **argv)
                 break;
             r[k] = (uint8_t)v;
         }
-        if (k != 64 || !g29_to_dualsense(r, k, &c, &p))
+        if (k != 64 || !g29_read(r, k, &in))
             continue;
         count++;
-        dial_report(&rd, r);
-        buttons |= p.buttons | dial_buttons(&rd, strtoul(line, NULL, 10));
+        dial_report(&rd, &in);
+        in.held = (in.held & ~(SRC_BIT(SRC_DIAL_CW) | SRC_BIT(SRC_DIAL_CCW))) | dial_held(&rd, strtoul(line, NULL, 10));
+        wheel_map(&in, &d, &p);
+        buttons |= p.buttons;
         if (p.lx < lo) lo = p.lx;
         if (p.lx > hi) hi = p.lx;
         if (p.rx < rlo) rlo = p.rx;
         if (p.rx > rhi) rhi = p.rx;
         if (p.l2 > l2) l2 = p.l2;
         if (p.r2 > r2) r2 = p.r2;
+        wheel_map(&in, &mk, &p);
+        mk_buttons |= p.buttons;
     }
     fclose(f);
-    printf("%u reports: buttons %08x, LX %d..%d, RX %d..%d, L2 max %d, R2 max %d\n", count, buttons, lo, hi, rlo, rhi, l2, r2);
-    const uint32_t all = PAD_L3 | PAD_R3 | PAD_OPTIONS | PAD_UP | PAD_RIGHT | PAD_DOWN | PAD_LEFT | PAD_L2 | PAD_R2 |
-                         PAD_L1 | PAD_R1 | PAD_TRIANGLE | PAD_CIRCLE | PAD_CROSS | PAD_SQUARE | PAD_PS | PAD_TOUCHPAD | PAD_CREATE;
-    assert(count && buttons == all && lo == 0 && hi == 255 && rlo == 0 && rhi == 255 && l2 == 255 && r2 == 255);
+    printf("%u reports: buttons %08x, LX %d..%d, RX %d..%d, L2 max %d, R2 max %d\n", count, buttons, lo, hi, rlo, rhi,
+           l2, r2);
+    assert(count && buttons == PAD_BUTTONS && lo == 0 && hi == 255 && rlo == 0 && rhi == 255 && l2 == 255 && r2 == 255);
+    assert((mk_buttons & (PAD_CIRCLE | PAD_CROSS)) == (PAD_CIRCLE | PAD_CROSS));
     puts("capture replay passed: every DualSense control reached");
     return 0;
 }
