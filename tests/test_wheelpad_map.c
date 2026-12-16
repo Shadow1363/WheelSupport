@@ -156,7 +156,7 @@ int main(int argc, char **argv)
 
     /* steering stays monotonic, centred and reaches both ends for every allowed setting */
     wheel_preset s = d;
-    for (s.steer_range = 90; s.steer_range <= 900; s.steer_range += 30)
+    for (s.steer_range = 30; s.steer_range <= 900; s.steer_range += 30)
         for (s.steer_dead = 0; s.steer_dead <= 20; s.steer_dead += 10)
             for (s.min_stick = 0; s.min_stick <= 50; s.min_stick += 25)
                 for (s.steer_curve = 40; s.steer_curve <= 250; s.steer_curve += 70) {
@@ -191,12 +191,12 @@ int main(int argc, char **argv)
 
     /* Mario Kart: pedals are Circle and Cross buttons, not triggers */
     wheel_preset mk = builtin("mariokart");
-    assert(mk.ntitles == 1 && !strcmp(mk.titles[0], "PPSA99016") && mk.steer_range == 90 && mk.min_stick == 20 &&
-           mk.steer_curve == 60);
-    /* Mario Kart steering is quick: about half stick at 10 degrees, full stick by 45 */
+    assert(mk.ntitles == 1 && !strcmp(mk.titles[0], "PPSA99016") && mk.steer_range == 40 && mk.min_stick == 20 &&
+           mk.steer_curve == 80);
+    /* Mario Kart: full lock at 20 degrees each way, so no spinning the wheel while holding a drift */
     {
         const struct { double degrees; int min_lx, max_lx; } turns[] = {
-            {3, 128 + 26, 128 + 50}, {10, 128 + 58, 128 + 75}, {20, 128 + 80, 128 + 95}, {45, 255, 255}};
+            {3, 128 + 36, 128 + 48}, {5, 128 + 48, 128 + 60}, {10, 128 + 76, 128 + 88}, {20, 255, 255}, {45, 255, 255}};
         for (size_t i = 0; i < sizeof(turns) / sizeof(turns[0]); i++) {
             const unsigned raw = 32768 + (unsigned)(turns[i].degrees * 65536.0 / 900.0);
             rest(r);
@@ -211,7 +211,7 @@ int main(int argc, char **argv)
     }
     /* steer_speed: turning fast adds stick; holding still or the default preset does not */
     {
-        assert(mk.steer_speed == 60 && builtin("default").steer_speed == 0 && builtin("gta6").steer_speed == 0);
+        assert(mk.steer_speed == 25 && builtin("default").steer_speed == 0 && builtin("gta6").steer_speed == 0);
         steer_motion m;
         memset(&m, 0, sizeof(m));
         wheel_input w;
@@ -239,7 +239,7 @@ int main(int argc, char **argv)
         wheel_input held = w;
         held.steer_rate = 0;
         wheel_map(&held, &mk, &still);
-        assert(fast.lx == 255 && still.lx < 128 + 80); /* the quick turn is full lock; the same angle held is not */
+        assert(still.lx < 255 && fast.lx >= still.lx + 20); /* the quick turn gives more than the angle held */
         /* stop: within 150 ms the extra stick is gone */
         for (int i = 0; i < 19; i++, t += 8000)
             steer_motion_update(&m, &w, t);
@@ -249,7 +249,7 @@ int main(int argc, char **argv)
         /* turning back towards centre quickly gives less stick than holding that angle */
         w.steer_rate = -180;
         wheel_map(&w, &mk, &fast);
-        assert(fast.lx < still.lx - 40);
+        assert(fast.lx <= still.lx - 20);
         /* the default preset ignores speed */
         const wheel_preset d0 = builtin("default");
         w.steer_rate = 400;
@@ -281,6 +281,9 @@ int main(int argc, char **argv)
         /* the 2.1.0 mariokart.conf and the 2.0.0/2.1.0 default.conf are retired too */
         assert(strstr(RETIRED_PRESETS[2].text, "steer_range = 90\n") && preset_is_retired("mariokart", RETIRED_PRESETS[2].text));
         assert(!strcmp(RETIRED_PRESETS[1].name, "default") && preset_is_retired("default", RETIRED_PRESETS[1].text));
+        /* and the 2.2.0 ones */
+        assert(!strcmp(RETIRED_PRESETS[3].name, "default") && strstr(RETIRED_PRESETS[3].text, "steer_speed = 0 "));
+        assert(!strcmp(RETIRED_PRESETS[4].name, "mariokart") && strstr(RETIRED_PRESETS[4].text, "steer_speed = 60 "));
         for (size_t i = 0; i < BUILTIN_PRESET_COUNT; i++)
             assert(!preset_is_retired(BUILTIN_PRESETS[i].name, BUILTIN_PRESETS[i].text));
     }

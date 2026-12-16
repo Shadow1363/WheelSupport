@@ -229,7 +229,7 @@ static int preset_line(void *ctx, char *name, char *value)
         const char *name;
         int *v, lo, hi;
     } ints[] = {
-        {"steer_range", &p->steer_range, 90, 900}, {"steer_dead", &p->steer_dead, 0, 20},
+        {"steer_range", &p->steer_range, 30, 900}, {"steer_dead", &p->steer_dead, 0, 20},
         {"min_stick", &p->min_stick, 0, 50},       {"steer_curve", &p->steer_curve, 40, 250},
         {"steer_speed", &p->steer_speed, 0, 100},
         {"gas_full", &p->gas_full, 10, 100},       {"brake_full", &p->brake_full, 10, 100},
@@ -314,7 +314,10 @@ int preset_for_title(const wheel_preset *presets, int n, const char *title)
 static double steer_from_angle(uint16_t raw, const wheel_preset *p)
 {
     const double x = (double)raw - 32768.0;
-    const double dead = p->steer_dead * COUNTS_PER_DEGREE, half = p->steer_range / 2.0 * COUNTS_PER_DEGREE;
+    const double half = p->steer_range / 2.0 * COUNTS_PER_DEGREE;
+    double dead = p->steer_dead * COUNTS_PER_DEGREE;
+    if (dead > half / 2) /* a small range with a big dead zone: keep at least half the range for steering */
+        dead = half / 2;
     double t = (fabs(x) - dead) / (half - dead);
     if (t <= 0)
         return 0;
@@ -444,7 +447,7 @@ const builtin_preset BUILTIN_PRESETS[] = {
      "# Every wheel button sends the DualSense button with the same label.\n"
      "#\n"
      "# Settings\n"
-     "steer_range = 360     # degrees of wheel turn for full stick, 90-900. Lower = quicker steering\n"
+     "steer_range = 360     # degrees of wheel turn for full stick, 30-900. Lower = quicker steering\n"
      "steer_dead = 2        # degrees ignored each side of centre, 0-20\n"
      "min_stick = 0         # percent the stick jumps to as soon as you steer, 0-50. Beats a game's dead zone\n"
      "steer_curve = 100     # 100 = straight. Lower = more turn near centre, higher = less. 40-250\n"
@@ -488,13 +491,13 @@ const builtin_preset BUILTIN_PRESETS[] = {
      "# Anything not listed here is as in default.conf.\n"
      "title = PPSA99016\n"
      "\n"
-     "# Karts steer with small stick moves, so small wheel turns count for a lot:\n"
-     "# full stick at 45 degrees each way, half stick at about 10 degrees.\n"
-     "steer_range = 90\n"
+     "# Full lock with a small turn, so one hand can stay on the drift paddle:\n"
+     "# full stick at 20 degrees each way, about 40 % at 5 degrees and 65 % at 10.\n"
+     "steer_range = 40\n"
      "steer_dead = 1\n"
      "min_stick = 20       # Eden and the game both ignore small stick moves; this skips that\n"
-     "steer_curve = 60     # more turn near the centre\n"
-     "steer_speed = 60     # a quick turn of the wheel turns the kart harder, for as long as you keep turning\n"
+     "steer_curve = 80     # a little more turn near the centre\n"
+     "steer_speed = 25     # a quick flick adds a little; you never need to spin the wheel\n"
      "\n"
      "# Mario Kart accelerates with Switch A and brakes with B, which are buttons, not triggers.\n"
      "# Eden puts Switch A on Circle and B on Cross. If the gas pedal brakes, swap these two.\n"
@@ -605,6 +608,73 @@ const builtin_preset RETIRED_PRESETS[] = {
      "steer_dead = 1\n"
      "min_stick = 20       # Eden and the game both ignore small stick moves; this skips that\n"
      "steer_curve = 60     # more turn near the centre\n"
+     "\n"
+     "# Mario Kart accelerates with Switch A and brakes with B, which are buttons, not triggers.\n"
+     "# Eden puts Switch A on Circle and B on Cross. If the gas pedal brakes, swap these two.\n"
+     "gas = circle\n"
+     "brake = cross\n"
+     "pedal_press = 15\n"
+     "\n"
+     "left_paddle = l1     # use item\n"
+     "right_paddle = r1    # hop and drift\n"},
+    /* 2.2.0 */
+    {"default",
+     "# WheelPad preset: default. Used when no other preset lists the running game.\n"
+     "# Every wheel button sends the DualSense button with the same label.\n"
+     "#\n"
+     "# Settings\n"
+     "steer_range = 360     # degrees of wheel turn for full stick, 90-900. Lower = quicker steering\n"
+     "steer_dead = 2        # degrees ignored each side of centre, 0-20\n"
+     "min_stick = 0         # percent the stick jumps to as soon as you steer, 0-50. Beats a game's dead zone\n"
+     "steer_curve = 100     # 100 = straight. Lower = more turn near centre, higher = less. 40-250\n"
+     "steer_speed = 0       # extra stick while you turn the wheel fast, percent at 180 degrees a second. 0-100\n"
+     "gas_full = 100        # percent of pedal travel that counts as floored, 10-100\n"
+     "brake_full = 100\n"
+     "clutch_full = 100\n"
+     "pedal_press = 30      # percent of travel where a pedal mapped to a button presses it, 5-95\n"
+     "#\n"
+     "# Wheel control = what the DualSense sends. Targets: cross circle square triangle up down left right\n"
+     "# l1 r1 l2 r2 l3 r3 options create ps touchpad rs_left rs_right rs_up rs_down ls_up ls_down none.\n"
+     "# Join targets with + to send several. A pedal mapped to l2 or r2 is analog.\n"
+     "gas = r2\n"
+     "brake = l2\n"
+     "clutch = none\n"
+     "cross = cross\n"
+     "circle = circle\n"
+     "square = square\n"
+     "triangle = triangle\n"
+     "up = up\n"
+     "down = down\n"
+     "left = left\n"
+     "right = right\n"
+     "left_paddle = l1\n"
+     "right_paddle = r1\n"
+     "l2_button = l2\n"
+     "r2_button = r2\n"
+     "share = create\n"
+     "options = options\n"
+     "l3 = l3\n"
+     "r3 = r3\n"
+     "ps = ps\n"
+     "dial_press = touchpad\n"
+     "dial_clockwise = right\n"
+     "dial_anticlockwise = left\n"
+     "minus = rs_left\n"
+     "plus = rs_right\n"},
+    /* 2.2.0 */
+    {"mariokart",
+     "# WheelPad preset: Mario Kart 8 Deluxe in Prospero Eden (PPSA99016).\n"
+     "# Eden has one title ID for every Switch game, so this preset applies to all of them.\n"
+     "# Anything not listed here is as in default.conf.\n"
+     "title = PPSA99016\n"
+     "\n"
+     "# Karts steer with small stick moves, so small wheel turns count for a lot:\n"
+     "# full stick at 45 degrees each way, half stick at about 10 degrees.\n"
+     "steer_range = 90\n"
+     "steer_dead = 1\n"
+     "min_stick = 20       # Eden and the game both ignore small stick moves; this skips that\n"
+     "steer_curve = 60     # more turn near the centre\n"
+     "steer_speed = 60     # a quick turn of the wheel turns the kart harder, for as long as you keep turning\n"
      "\n"
      "# Mario Kart accelerates with Switch A and brakes with B, which are buttons, not triggers.\n"
      "# Eden puts Switch A on Circle and B on Cross. If the gas pedal brakes, swap these two.\n"

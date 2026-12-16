@@ -105,7 +105,7 @@ typedef struct {
     char name[PRESET_NAME_LEN];
     char titles[PRESET_MAX_TITLES][16]; /* title IDs that pick this preset automatically */
     int ntitles;
-    int steer_range; /* degrees of wheel rotation for full left to full right stick, 90..900 */
+    int steer_range; /* degrees of wheel rotation for full left to full right stick, 30..900 */
     int steer_dead;  /* degrees ignored on each side of centre, 0..20 */
     int min_stick;   /* percent of stick the first bit of steering jumps to, 0..50 (beats a game's dead zone) */
     int steer_curve; /* percent: 100 straight, below 100 quicker near centre, above slower; 40..250 */
