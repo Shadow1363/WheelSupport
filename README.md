@@ -27,11 +27,12 @@ The first run writes them to `/data/wheelprobe/presets/`. Edit them over FTP; a 
 | Preset | Picked for | Steering | Pedals | Paddles |
 | --- | --- | --- | --- | --- |
 | `default` | Any other game | 360 degrees lock to lock | Gas R2, brake L2 (analog) | L1 / R1 |
-| `mariokart` | Prospero Eden (PPSA99016), so every Switch game in it | 150 degrees, min_stick 10 | Gas = Circle (Switch A), brake = Cross (Switch B), pressed at 15 % | L1 item / R1 drift |
+| `mariokart` | Prospero Eden (PPSA99016), so every Switch game in it | 90 degrees, min_stick 20, curve 60: half stick at about 10 degrees | Gas = Circle (Switch A), brake = Cross (Switch B), pressed at 15 % | L1 item / R1 drift |
 | `gta6` | GTA 6 (PPSA38500) | 240 degrees, min_stick 12 | Gas R2, brake L2, full brake at 85 % | **Guns**: L1 aim / R1 shoot from a car |
 
 Every other control is the same as in `default`: the button with the same label. The red dial press is the touchpad, turning it is D-pad left/right, Minus/Plus are the right stick left/right, and the clutch does nothing. Other presets start from `default.conf`, so a change there applies to all of them.
 
+- **Updating:** a preset file you never edited is replaced by the new version when WheelPad starts. One you edited stays as it is: change its values yourself, or delete it to get the new version.
 - **Mario Kart:** the pedals are buttons because Mario Kart's accelerate and brake are. Eden is assumed to put Switch A on Circle and B on Cross. If the gas pedal brakes, swap the `gas` and `brake` lines in `mariokart.conf`.
 - **GTA 6:** on foot GTA aims with L2 and shoots with R2: the brake and gas pedals, or the wheel's own L2 and R2 buttons.
 - **New preset:** copy a file, rename it, and set `title =` to the game's ID (the toast shows it). Any wheel control can send any button, a stick direction, or several at once (`left_paddle = l1+r1`). The list of names is in `default.conf`.

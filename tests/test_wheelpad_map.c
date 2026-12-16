@@ -191,7 +191,40 @@ int main(int argc, char **argv)
 
     /* Mario Kart: pedals are Circle and Cross buttons, not triggers */
     wheel_preset mk = builtin("mariokart");
-    assert(mk.ntitles == 1 && !strcmp(mk.titles[0], "PPSA99016") && mk.steer_range == 150);
+    assert(mk.ntitles == 1 && !strcmp(mk.titles[0], "PPSA99016") && mk.steer_range == 90 && mk.min_stick == 20 &&
+           mk.steer_curve == 60);
+    /* Mario Kart steering is quick: about half stick at 10 degrees, full stick by 45 */
+    {
+        const struct { double degrees; int min_lx, max_lx; } turns[] = {
+            {3, 128 + 26, 128 + 50}, {10, 128 + 58, 128 + 75}, {20, 128 + 80, 128 + 95}, {45, 255, 255}};
+        for (size_t i = 0; i < sizeof(turns) / sizeof(turns[0]); i++) {
+            const unsigned raw = 32768 + (unsigned)(turns[i].degrees * 65536.0 / 900.0);
+            rest(r);
+            r[43] = raw & 0xff;
+            r[44] = raw >> 8;
+            const int lx = map(r, &mk).lx;
+            if (lx < turns[i].min_lx || lx > turns[i].max_lx) {
+                fprintf(stderr, "mariokart at %.0f degrees: lx %d\n", turns[i].degrees, lx);
+                return 1;
+            }
+        }
+    }
+    /* a mariokart.conf as 2.0.0 wrote it gets replaced; an edited one, or the current one, does not */
+    {
+        const char *current = NULL;
+        for (size_t i = 0; i < BUILTIN_PRESET_COUNT; i++)
+            if (!strcmp(BUILTIN_PRESETS[i].name, "mariokart"))
+                current = BUILTIN_PRESETS[i].text;
+        assert(current && !preset_is_retired("mariokart", current));
+        static const char v200_start[] = "# WheelPad preset: Mario Kart 8 Deluxe in Prospero Eden (PPSA99016).\n";
+        extern const builtin_preset RETIRED_PRESETS[];
+        const char *old = RETIRED_PRESETS[0].text;
+        assert(!strncmp(old, v200_start, sizeof(v200_start) - 1) && strstr(old, "steer_range = 150\n"));
+        assert(preset_is_retired("mariokart", old) && !preset_is_retired("gta6", old));
+        char edited[4096];
+        snprintf(edited, sizeof(edited), "%s# my change\n", old);
+        assert(!preset_is_retired("mariokart", edited));
+    }
     rest(r);
     floor_pedal(r, 0);
     p = map(r, &mk);

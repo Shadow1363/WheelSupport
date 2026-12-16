@@ -436,8 +436,13 @@ static void install_files(void)
     for (size_t i = 0; i < BUILTIN_PRESET_COUNT; i++) {
         char path[128];
         snprintf(path, sizeof(path), PRESET_DIR "/%s.conf", BUILTIN_PRESETS[i].name);
+        static char old[8192];
         if (!file_stamp(path))
             write_file(path, BUILTIN_PRESETS[i].text);
+        else if (read_settings(path, old, sizeof(old)) > 0 && preset_is_retired(BUILTIN_PRESETS[i].name, old)) {
+            write_file(path, BUILTIN_PRESETS[i].text);
+            probe_log("settings: %s.conf updated to this version's built-in preset\n", BUILTIN_PRESETS[i].name);
+        }
     }
     char text[4096];
     if (read_file(CONF_FILE, text, sizeof(text)) >= 0 && !strstr(text, "preset")) {

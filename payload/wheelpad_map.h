@@ -122,6 +122,9 @@ typedef struct {
 extern const builtin_preset BUILTIN_PRESETS[];
 extern const size_t BUILTIN_PRESET_COUNT;
 
+/* 1 if text is exactly how an earlier version wrote the built-in preset 'name' (so nobody edited it). */
+int preset_is_retired(const char *name, const char *text);
+
 /* Picks the preset for the running game: the first of presets[] that lists the title, else the one named
  * "default", else presets[0]. title may be "" (no game running). */
 int preset_for_title(const wheel_preset *presets, int n, const char *title);

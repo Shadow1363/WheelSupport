@@ -19,7 +19,7 @@ namespace
 using ps5::demo::Canvas;
 using ps5::demo::Color;
 
-constexpr std::string_view version = "VERSION 2.0.0";
+constexpr std::string_view version = "VERSION 2.1.0";
 constexpr const char *payload_path = "/app0/assets/wheelpad.elf";
 constexpr int loader_port = 9021;
 

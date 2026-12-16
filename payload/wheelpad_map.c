@@ -447,10 +447,12 @@ const builtin_preset BUILTIN_PRESETS[] = {
      "# Anything not listed here is as in default.conf.\n"
      "title = PPSA99016\n"
      "\n"
-     "# Karts steer with small stick moves, so full lock comes quickly.\n"
-     "steer_range = 150\n"
+     "# Karts steer with small stick moves, so small wheel turns count for a lot:\n"
+     "# full stick at 45 degrees each way, half stick at about 10 degrees.\n"
+     "steer_range = 90\n"
      "steer_dead = 1\n"
-     "min_stick = 10       # Eden and the game both ignore small stick moves; this skips that\n"
+     "min_stick = 20       # Eden and the game both ignore small stick moves; this skips that\n"
+     "steer_curve = 60     # more turn near the centre\n"
      "\n"
      "# Mario Kart accelerates with Switch A and brakes with B, which are buttons, not triggers.\n"
      "# Eden puts Switch A on Circle and B on Cross. If the gas pedal brakes, swap these two.\n"
@@ -481,3 +483,37 @@ const builtin_preset BUILTIN_PRESETS[] = {
      "brake_full = 85      # full brake a little before the pedal bottoms out\n"},
 };
 const size_t BUILTIN_PRESET_COUNT = sizeof(BUILTIN_PRESETS) / sizeof(BUILTIN_PRESETS[0]);
+
+/* Built-in presets as earlier versions wrote them. A file on the console that still matches one was never
+ * edited, so WheelPad replaces it with the current version. */
+const builtin_preset RETIRED_PRESETS[] = {
+    /* 2.0.0 */
+    {"mariokart",
+     "# WheelPad preset: Mario Kart 8 Deluxe in Prospero Eden (PPSA99016).\n"
+     "# Eden has one title ID for every Switch game, so this preset applies to all of them.\n"
+     "# Anything not listed here is as in default.conf.\n"
+     "title = PPSA99016\n"
+     "\n"
+     "# Karts steer with small stick moves, so full lock comes quickly.\n"
+     "steer_range = 150\n"
+     "steer_dead = 1\n"
+     "min_stick = 10       # Eden and the game both ignore small stick moves; this skips that\n"
+     "\n"
+     "# Mario Kart accelerates with Switch A and brakes with B, which are buttons, not triggers.\n"
+     "# Eden puts Switch A on Circle and B on Cross. If the gas pedal brakes, swap these two.\n"
+     "gas = circle\n"
+     "brake = cross\n"
+     "pedal_press = 15\n"
+     "\n"
+     "left_paddle = l1     # use item\n"
+     "right_paddle = r1    # hop and drift\n"},
+};
+const size_t RETIRED_PRESET_COUNT = sizeof(RETIRED_PRESETS) / sizeof(RETIRED_PRESETS[0]);
+
+int preset_is_retired(const char *name, const char *text)
+{
+    for (size_t i = 0; i < RETIRED_PRESET_COUNT; i++)
+        if (!strcmp(RETIRED_PRESETS[i].name, name) && !strcmp(RETIRED_PRESETS[i].text, text))
+            return 1;
+    return 0;
+}
