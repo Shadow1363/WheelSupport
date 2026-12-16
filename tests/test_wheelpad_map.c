@@ -209,6 +209,60 @@ int main(int argc, char **argv)
             }
         }
     }
+    /* steer_speed: turning fast adds stick; holding still or the default preset does not */
+    {
+        assert(mk.steer_speed == 60 && builtin("default").steer_speed == 0 && builtin("gta6").steer_speed == 0);
+        steer_motion m;
+        memset(&m, 0, sizeof(m));
+        wheel_input w;
+        memset(&w, 0, sizeof(w));
+        uint64_t t = 1000000;
+        double deg = 0;
+        /* hold still: no speed */
+        for (int i = 0; i < 20; i++, t += 8000) {
+            w.steer = (uint16_t)(32768 + deg * 65536.0 / 900.0);
+            steer_motion_update(&m, &w, t);
+        }
+        assert(w.steer_rate == 0);
+        /* turn right at 180 degrees a second for 80 ms (to 14.4 degrees): speed builds to about 180 */
+        for (int i = 0; i < 10; i++, t += 8000) {
+            deg += 180 * 0.008;
+            w.steer = (uint16_t)(32768 + deg * 65536.0 / 900.0);
+            steer_motion_update(&m, &w, t);
+        }
+        if (w.steer_rate < 150 || w.steer_rate > 185) {
+            fprintf(stderr, "steer_rate after a 180 deg/s turn: %d\n", w.steer_rate);
+            return 1;
+        }
+        pad_state fast, still;
+        wheel_map(&w, &mk, &fast);
+        wheel_input held = w;
+        held.steer_rate = 0;
+        wheel_map(&held, &mk, &still);
+        assert(fast.lx == 255 && still.lx < 128 + 80); /* the quick turn is full lock; the same angle held is not */
+        /* stop: within 150 ms the extra stick is gone */
+        for (int i = 0; i < 19; i++, t += 8000)
+            steer_motion_update(&m, &w, t);
+        assert(abs(w.steer_rate) <= 2);
+        wheel_map(&w, &mk, &fast);
+        assert(abs(fast.lx - still.lx) <= 1);
+        /* turning back towards centre quickly gives less stick than holding that angle */
+        w.steer_rate = -180;
+        wheel_map(&w, &mk, &fast);
+        assert(fast.lx < still.lx - 40);
+        /* the default preset ignores speed */
+        const wheel_preset d0 = builtin("default");
+        w.steer_rate = 400;
+        wheel_map(&w, &d0, &fast);
+        held.steer_rate = 0;
+        wheel_map(&held, &d0, &still);
+        assert(fast.lx == still.lx);
+        /* a gap in updates (wheel unplugged) starts over instead of seeing a huge jump */
+        deg = -200;
+        w.steer = (uint16_t)(32768 + deg * 65536.0 / 900.0);
+        steer_motion_update(&m, &w, t + 500000);
+        assert(w.steer_rate == 0);
+    }
     /* a mariokart.conf as 2.0.0 wrote it gets replaced; an edited one, or the current one, does not */
     {
         const char *current = NULL;
@@ -224,6 +278,11 @@ int main(int argc, char **argv)
         char edited[4096];
         snprintf(edited, sizeof(edited), "%s# my change\n", old);
         assert(!preset_is_retired("mariokart", edited));
+        /* the 2.1.0 mariokart.conf and the 2.0.0/2.1.0 default.conf are retired too */
+        assert(strstr(RETIRED_PRESETS[2].text, "steer_range = 90\n") && preset_is_retired("mariokart", RETIRED_PRESETS[2].text));
+        assert(!strcmp(RETIRED_PRESETS[1].name, "default") && preset_is_retired("default", RETIRED_PRESETS[1].text));
+        for (size_t i = 0; i < BUILTIN_PRESET_COUNT; i++)
+            assert(!preset_is_retired(BUILTIN_PRESETS[i].name, BUILTIN_PRESETS[i].text));
     }
     rest(r);
     floor_pedal(r, 0);

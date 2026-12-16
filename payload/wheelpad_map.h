@@ -69,6 +69,7 @@ typedef struct {
     uint32_t held;     /* SRC_BIT of every button held (pedals not included) */
     uint16_t steer;    /* 0 = full left .. 65535 = full right */
     uint16_t pedal[3]; /* gas, brake, clutch: 0 = released .. 65535 = floored */
+    int16_t steer_rate; /* degrees a second the wheel is turning, + = right; 0 from g29_read */
 } wheel_input;
 
 /* Returns 0 (and leaves *in alone) if r is not a G29 input report. */
@@ -85,6 +86,16 @@ typedef struct {
 void dial_report(dial_state *d, const wheel_input *in);      /* every G29 input report */
 uint32_t dial_held(dial_state *d, uint64_t now_ms);          /* SRC_BIT(SRC_DIAL_CW / CCW) or 0 */
 
+/* How fast the wheel turns, for steer_speed. Call with each state sent to the pad: it sets in->steer_rate.
+ * Zero-initialise. */
+typedef struct {
+    double last_deg, rate;
+    uint64_t last_us;
+    int primed;
+} steer_motion;
+
+void steer_motion_update(steer_motion *m, wheel_input *in, uint64_t now_us);
+
 /* ---------------------------------------------------------------- presets */
 
 #define PRESET_NAME_LEN 24
@@ -98,6 +109,7 @@ typedef struct {
     int steer_dead;  /* degrees ignored on each side of centre, 0..20 */
     int min_stick;   /* percent of stick the first bit of steering jumps to, 0..50 (beats a game's dead zone) */
     int steer_curve; /* percent: 100 straight, below 100 quicker near centre, above slower; 40..250 */
+    int steer_speed; /* percent of full stick added while turning at 180 degrees a second; 0..100 */
     int gas_full, brake_full, clutch_full; /* percent of pedal travel that counts as floored, 10..100 */
     int pedal_press; /* percent of travel at which a pedal mapped to a button presses it, 5..95 */
     uint32_t map[SRC_COUNT]; /* PAD_* and OUT_* bits per source; 0 = does nothing */

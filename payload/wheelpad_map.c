@@ -9,6 +9,8 @@
 
 #define TRIGGER_PRESSED 32         /* analog trigger value from which the digital L2/R2 bit is set too */
 #define COUNTS_PER_DEGREE (65536.0 / 900.0) /* the G29 turns 900 degrees over the 16-bit range */
+#define STEER_SPEED_REF 180.0                /* degrees a second at which steer_speed applies in full */
+#define STEER_RATE_SMOOTH_S 0.03             /* turning speed is smoothed over about 30 ms */
 
 const char *const WHEEL_SOURCE_NAMES[SRC_COUNT] = {
     "cross", "circle", "square", "triangle", "up", "right", "down", "left",
@@ -124,6 +126,7 @@ void preset_defaults(wheel_preset *p, const char *name)
     p->steer_dead = 2;
     p->min_stick = 0;
     p->steer_curve = 100;
+    p->steer_speed = 0;
     p->gas_full = p->brake_full = p->clutch_full = 100;
     p->pedal_press = 30;
     memcpy(p->map, straight, sizeof(straight));
@@ -228,6 +231,7 @@ static int preset_line(void *ctx, char *name, char *value)
     } ints[] = {
         {"steer_range", &p->steer_range, 90, 900}, {"steer_dead", &p->steer_dead, 0, 20},
         {"min_stick", &p->min_stick, 0, 50},       {"steer_curve", &p->steer_curve, 40, 250},
+        {"steer_speed", &p->steer_speed, 0, 100},
         {"gas_full", &p->gas_full, 10, 100},       {"brake_full", &p->brake_full, 10, 100},
         {"clutch_full", &p->clutch_full, 10, 100}, {"pedal_press", &p->pedal_press, 5, 95},
     };
@@ -278,8 +282,8 @@ size_t preset_format(const wheel_preset *p, char *out, size_t cap)
 #define PUT(...) k += (size_t)snprintf(out + k, cap > k ? cap - k : 0, __VA_ARGS__)
     for (int i = 0; i < p->ntitles; i++)
         PUT("title = %s\n", p->titles[i]);
-    PUT("steer_range = %d\nsteer_dead = %d\nmin_stick = %d\nsteer_curve = %d\n", p->steer_range, p->steer_dead,
-        p->min_stick, p->steer_curve);
+    PUT("steer_range = %d\nsteer_dead = %d\nmin_stick = %d\nsteer_curve = %d\nsteer_speed = %d\n", p->steer_range,
+        p->steer_dead, p->min_stick, p->steer_curve, p->steer_speed);
     PUT("gas_full = %d\nbrake_full = %d\nclutch_full = %d\npedal_press = %d\n", p->gas_full, p->brake_full,
         p->clutch_full, p->pedal_press);
     for (int s = 0; s < SRC_COUNT; s++) {
@@ -306,19 +310,55 @@ int preset_for_title(const wheel_preset *presets, int n, const char *title)
 
 /* ---------------------------------------------------------------- mapping */
 
-static uint8_t steer_to_stick(uint16_t raw, const wheel_preset *p)
+/* Stick from wheel angle: -1 (full left) .. 1 (full right). */
+static double steer_from_angle(uint16_t raw, const wheel_preset *p)
 {
     const double x = (double)raw - 32768.0;
     const double dead = p->steer_dead * COUNTS_PER_DEGREE, half = p->steer_range / 2.0 * COUNTS_PER_DEGREE;
     double t = (fabs(x) - dead) / (half - dead);
     if (t <= 0)
-        return 128;
+        return 0;
     if (t > 1)
         t = 1;
     const double m = p->min_stick / 100.0;
     const double v = m + (1.0 - m) * pow(t, p->steer_curve / 100.0);
-    const int offset = (int)lround(v * (x < 0 ? 128 : 127));
-    return (uint8_t)(x < 0 ? 128 - offset : 128 + offset);
+    return x < 0 ? -v : v;
+}
+
+static uint8_t steer_to_stick(const wheel_input *in, const wheel_preset *p)
+{
+    double v = steer_from_angle(in->steer, p);
+    /* Turning fast adds stick the way you turn (and takes it away when you turn back): steer_speed percent of
+     * full stick at STEER_SPEED_REF degrees a second, more above that. Gone once the wheel stops. */
+    v += p->steer_speed / 100.0 * in->steer_rate / STEER_SPEED_REF;
+    if (v > 1)
+        v = 1;
+    if (v < -1)
+        v = -1;
+    const int offset = (int)lround(v * (v < 0 ? 128 : 127));
+    return (uint8_t)(128 + offset);
+}
+
+void steer_motion_update(steer_motion *m, wheel_input *in, uint64_t now_us)
+{
+    const double deg = ((double)in->steer - 32768.0) / COUNTS_PER_DEGREE;
+    const double dt = m->primed ? (double)(now_us - m->last_us) / 1e6 : 0;
+    if (!m->primed || dt <= 0 || dt > 0.2) {
+        m->rate = 0; /* first sample, or a gap: start over rather than guess */
+    } else {
+        const double instant = (deg - m->last_deg) / dt;
+        const double a = dt / (STEER_RATE_SMOOTH_S + dt);
+        m->rate += a * (instant - m->rate);
+    }
+    m->primed = 1;
+    m->last_deg = deg;
+    m->last_us = now_us;
+    double r = m->rate;
+    if (r > 30000)
+        r = 30000;
+    if (r < -30000)
+        r = -30000;
+    in->steer_rate = (int16_t)lround(r);
 }
 
 void wheel_map(const wheel_input *in, const wheel_preset *p, pad_state *out)
@@ -353,7 +393,7 @@ void wheel_map(const wheel_input *in, const wheel_preset *p, pad_state *out)
         s.buttons |= PAD_L2;
     if (s.r2 >= TRIGGER_PRESSED)
         s.buttons |= PAD_R2;
-    s.lx = steer_to_stick(in->steer, p);
+    s.lx = steer_to_stick(in, p);
     if ((outs & OUT_LS_UP) && !(outs & OUT_LS_DOWN))
         s.ly = 0;
     else if ((outs & OUT_LS_DOWN) && !(outs & OUT_LS_UP))
@@ -408,6 +448,7 @@ const builtin_preset BUILTIN_PRESETS[] = {
      "steer_dead = 2        # degrees ignored each side of centre, 0-20\n"
      "min_stick = 0         # percent the stick jumps to as soon as you steer, 0-50. Beats a game's dead zone\n"
      "steer_curve = 100     # 100 = straight. Lower = more turn near centre, higher = less. 40-250\n"
+     "steer_speed = 0       # extra stick while you turn the wheel fast, percent at 180 degrees a second. 0-100\n"
      "gas_full = 100        # percent of pedal travel that counts as floored, 10-100\n"
      "brake_full = 100\n"
      "clutch_full = 100\n"
@@ -453,6 +494,7 @@ const builtin_preset BUILTIN_PRESETS[] = {
      "steer_dead = 1\n"
      "min_stick = 20       # Eden and the game both ignore small stick moves; this skips that\n"
      "steer_curve = 60     # more turn near the centre\n"
+     "steer_speed = 60     # a quick turn of the wheel turns the kart harder, for as long as you keep turning\n"
      "\n"
      "# Mario Kart accelerates with Switch A and brakes with B, which are buttons, not triggers.\n"
      "# Eden puts Switch A on Circle and B on Cross. If the gas pedal brakes, swap these two.\n"
@@ -498,6 +540,71 @@ const builtin_preset RETIRED_PRESETS[] = {
      "steer_range = 150\n"
      "steer_dead = 1\n"
      "min_stick = 10       # Eden and the game both ignore small stick moves; this skips that\n"
+     "\n"
+     "# Mario Kart accelerates with Switch A and brakes with B, which are buttons, not triggers.\n"
+     "# Eden puts Switch A on Circle and B on Cross. If the gas pedal brakes, swap these two.\n"
+     "gas = circle\n"
+     "brake = cross\n"
+     "pedal_press = 15\n"
+     "\n"
+     "left_paddle = l1     # use item\n"
+     "right_paddle = r1    # hop and drift\n"},
+    /* 2.0.0 and 2.1.0 */
+    {"default",
+     "# WheelPad preset: default. Used when no other preset lists the running game.\n"
+     "# Every wheel button sends the DualSense button with the same label.\n"
+     "#\n"
+     "# Settings\n"
+     "steer_range = 360     # degrees of wheel turn for full stick, 90-900. Lower = quicker steering\n"
+     "steer_dead = 2        # degrees ignored each side of centre, 0-20\n"
+     "min_stick = 0         # percent the stick jumps to as soon as you steer, 0-50. Beats a game's dead zone\n"
+     "steer_curve = 100     # 100 = straight. Lower = more turn near centre, higher = less. 40-250\n"
+     "gas_full = 100        # percent of pedal travel that counts as floored, 10-100\n"
+     "brake_full = 100\n"
+     "clutch_full = 100\n"
+     "pedal_press = 30      # percent of travel where a pedal mapped to a button presses it, 5-95\n"
+     "#\n"
+     "# Wheel control = what the DualSense sends. Targets: cross circle square triangle up down left right\n"
+     "# l1 r1 l2 r2 l3 r3 options create ps touchpad rs_left rs_right rs_up rs_down ls_up ls_down none.\n"
+     "# Join targets with + to send several. A pedal mapped to l2 or r2 is analog.\n"
+     "gas = r2\n"
+     "brake = l2\n"
+     "clutch = none\n"
+     "cross = cross\n"
+     "circle = circle\n"
+     "square = square\n"
+     "triangle = triangle\n"
+     "up = up\n"
+     "down = down\n"
+     "left = left\n"
+     "right = right\n"
+     "left_paddle = l1\n"
+     "right_paddle = r1\n"
+     "l2_button = l2\n"
+     "r2_button = r2\n"
+     "share = create\n"
+     "options = options\n"
+     "l3 = l3\n"
+     "r3 = r3\n"
+     "ps = ps\n"
+     "dial_press = touchpad\n"
+     "dial_clockwise = right\n"
+     "dial_anticlockwise = left\n"
+     "minus = rs_left\n"
+     "plus = rs_right\n"},
+    /* 2.1.0 */
+    {"mariokart",
+     "# WheelPad preset: Mario Kart 8 Deluxe in Prospero Eden (PPSA99016).\n"
+     "# Eden has one title ID for every Switch game, so this preset applies to all of them.\n"
+     "# Anything not listed here is as in default.conf.\n"
+     "title = PPSA99016\n"
+     "\n"
+     "# Karts steer with small stick moves, so small wheel turns count for a lot:\n"
+     "# full stick at 45 degrees each way, half stick at about 10 degrees.\n"
+     "steer_range = 90\n"
+     "steer_dead = 1\n"
+     "min_stick = 20       # Eden and the game both ignore small stick moves; this skips that\n"
+     "steer_curve = 60     # more turn near the centre\n"
      "\n"
      "# Mario Kart accelerates with Switch A and brakes with B, which are buttons, not triggers.\n"
      "# Eden puts Switch A on Circle and B on Cross. If the gas pedal brakes, swap these two.\n"

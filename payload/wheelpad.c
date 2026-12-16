@@ -654,6 +654,8 @@ static int run(void)
     uint64_t changed_at = 0; /* first wheel change not yet sent to the pad */
     dial_state dial;
     memset(&dial, 0, sizeof(dial));
+    steer_motion motion;
+    memset(&motion, 0, sizeof(motion));
 
     uint64_t now = now_us();
     uint64_t next_scan = 0, next_check = 0, next_send = now, lost_at = 0;
@@ -765,6 +767,7 @@ static int run(void)
                 latched = 0;
                 changed_at = 0;
                 memset(&dial, 0, sizeof(dial));
+                memset(&motion, 0, sizeof(motion));
                 lost_at = now;
                 next_scan = now + SCAN_MS * 1000u;
             }
@@ -786,6 +789,7 @@ static int run(void)
             w.held = (w.held | latched) & ~(SRC_BIT(SRC_DIAL_CW) | SRC_BIT(SRC_DIAL_CCW));
             w.held |= dial_held(&dial, now / 1000);
             latched = 0;
+            steer_motion_update(&motion, &w, now);
             pad_state s;
             wheel_map(&w, &g_presets[active], &s);
             const uint64_t t0 = now_us();

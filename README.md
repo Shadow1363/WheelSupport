@@ -27,7 +27,7 @@ The first run writes them to `/data/wheelprobe/presets/`. Edit them over FTP; a 
 | Preset | Picked for | Steering | Pedals | Paddles |
 | --- | --- | --- | --- | --- |
 | `default` | Any other game | 360 degrees lock to lock | Gas R2, brake L2 (analog) | L1 / R1 |
-| `mariokart` | Prospero Eden (PPSA99016), so every Switch game in it | 90 degrees, min_stick 20, curve 60: half stick at about 10 degrees | Gas = Circle (Switch A), brake = Cross (Switch B), pressed at 15 % | L1 item / R1 drift |
+| `mariokart` | Prospero Eden (PPSA99016), so every Switch game in it | 90 degrees, min_stick 20, curve 60: half stick at about 10 degrees. steer_speed 60: a fast turn turns harder | Gas = Circle (Switch A), brake = Cross (Switch B), pressed at 15 % | L1 item / R1 drift |
 | `gta6` | GTA 6 (PPSA38500) | 240 degrees, min_stick 12 | Gas R2, brake L2, full brake at 85 % | **Guns**: L1 aim / R1 shoot from a car |
 
 Every other control is the same as in `default`: the button with the same label. The red dial press is the touchpad, turning it is D-pad left/right, Minus/Plus are the right stick left/right, and the clutch does nothing. Other presets start from `default.conf`, so a change there applies to all of them.
@@ -46,6 +46,7 @@ Every other control is the same as in `default`: the button with the same label.
 | Steering jumps near centre | Lower `min_stick` by 3 |
 | Steering too slow / too twitchy | Lower / raise `steer_range` by 30 |
 | More precision near centre, sharper at the edges | Raise `steer_curve` above 100; below 100 does the opposite |
+| A fast turn of the wheel should turn harder | Raise `steer_speed` (0-100): extra stick while the wheel is moving, gone when it stops. 60 is Mario Kart's |
 | Car wanders with the wheel centred | Raise `steer_dead` by 1 |
 | Need to floor the pedal for full power | Lower `gas_full` / `brake_full` |
 
