@@ -1,0 +1,144 @@
+# padscan PPSA38500 pid 169 firmware 0x13600007
+libScePad: handle 0x8b base 0x8009f8000
+
+Exports resolved in this process:
+  scePadRead                                 nid q1cHNfGycLI  0x8009fb090
+  scePadReadExt                              nid QjwkT2Ycmew  0x8009fb0b0
+  scePadReadState                            nid YndgXqQVV7c  0x8009fb080
+  scePadReadStateExt                         nid 5Wf4q349s+Q  0x8009fb0a0
+  scePadGetDataInternal                      nid Uq6LgTJEmQs  0x8009f8fa0
+  scePadReadForTracker                       nid 2NhkFTRnXHk  0x8009fb840
+  scePadReadBlasterForTracker                nid fm1r2vv5+OU  0x8009fbef0
+  scePadReadHistory                          nid 3u4M8ck9vJM  0x800a09800
+  scePadOpen                                 nid xk0AcarP3V4  0x8009f8fb0
+  scePadOpenExt                              nid WFIiSfXGUq8  0x800a03510
+  scePadOpenExt2                             nid 71E9e6n+2R8  0x800a049c0
+  scePadClose                                nid 6ncge5+l5Qs  0x8009f96d0
+  scePadGetHandle                            nid u1GRHp+oWoY  0x8009f99c0
+  scePadInit                                 nid hv1luiJrqQM  0x8009f8bc0
+  scePadGetControllerInformation             nid gjP9-KQzoUk  0x8009fe620
+  scePadGetExtControllerInformation          nid hGbf2QTBmqc  0x800a037c0
+  scePadGetControllerType                    nid 1Q0VRAW2fp0  0x800a07750
+  scePadGetDeviceInfo                        nid 4rS5zG7RFaM  0x800a04f90
+  scePadGetDeviceId                          nid hDgisSGkOgw  0x800a05580
+  scePadGetLicenseControllerInformation      nid vegw8qax5MI  0x800a087b0
+  scePadIsDS                                 nid l7zIZwvE6BM  0
+  scePadGetCapability                        nid qtasqbvwgV4  0x800a06720
+  scePadGetInfo                              nid 1Odcw19nADw  0x800a06890
+  scePadGetInfoByPortType                    nid 4x5Im8pr0-4  0x800a06ac0
+  scePadDeviceClassParseData                 nid IHPqcbc0zCA  0x8009ff130
+  scePadDeviceClassGetExtendedInformation    nid AcslpN1jHR8  0x8009feb50
+  scePadGetExtensionUnitInfo                 nid 1DmZjZAuzEM  0x800a04740
+  scePadSetVibration                         nid yFVnOdGxvZY  0x8009fd350
+  scePadSetVibrationMode                     nid W2G-yoyMF5U  0x800a08040
+  scePadSetTriggerEffect                     nid 2JgFB2n9oUM  0x8009ff680
+  scePadGetTriggerEffectState                nid znaWI0gpuo8  0x800a02c00
+  scePadOutputReport                         nid DrUu8cPrje8  0x800a045a0
+  scePadSetFeatureReport                     nid xqgVCEflEDY  0x800a04000
+  scePadSetLightBar                          nid RR4novUEENY  0x8009fd620
+  scePadResetLightBar                        nid DscD1i9HX1w  0x8009fdc70
+  scePadSetMotionSensorState                 nid clVvL4ZDntw  0x8009fc5a0
+  scePadSetTiltCorrectionState               nid vDLMoJLde8I  0x8009fc800
+  scePadSetAngularVelocityDeadbandState      nid r44mAxdSG+U  0x8009fcaf0
+  scePadResetOrientation                     nid rIZnR6eSpvk  0x8009fcde0
+  scePadSetProcessFocus                      nid flYYxek1wy8  0x800a062c0
+  scePadSetProcessPrivilege                  nid DmBx8K+jDWw  0x800a06140
+  scePadSetLoginUserNumber                   nid o-6Y99a8dKU  0x800a06540
+  scePadIsControllerUpdateRequired           nid Rbg2nzIYoI0  0
+  scePadGetIdleCount                         nid kiA9bZhbnAg  0x800a06330
+
+Loaded modules:
+  0   handle 0      base 0x000000400000 size 0x0e7c8000 APP    /app0/eboot.bin
+  module 0: symtab 0xffffff801480f778 (17688 B) strtab 0xffffff801480c128 (13903 B) plt 0xffffff8014813c90 (17520 B) rela 0xffffff8014818100 (144 B)
+  1   handle 0x2001 base 0x000800000000 size 0x000a4000        /f4hy2mhets/common/lib/libkernel.sprx
+  2   handle 0x2    base 0x0008000a4000 size 0x001c8000        /f4hy2mhets/common/lib/libSceLibcInternal.sprx
+  3   handle 0x11   base 0x00080026c000 size 0x0002c000        /f4hy2mhets/common/lib/libSceSysmodule.sprx
+  4   handle 0x13   base 0x000800298000 size 0x00014000        /f4hy2mhets/common/lib/libSceAmpr.sprx
+  5   handle 0x14   base 0x000080000000 size 0x001a0000 APP    /app0/sce_module/libc.prx
+  module 5: symtab 0xffffff8009e33ff0 (72936 B) strtab 0xffffff8009e28128 (48835 B) plt 0xffffff8009e45cd8 (2760 B) rela 0xffffff8009e467a0 (144 B)
+  6   handle 0x2e   base 0x0008002ac000 size 0x001e8000        /f4hy2mhets/common/lib/libSceNet.sprx
+  7   handle 0x3d   base 0x000800494000 size 0x00024000        /f4hy2mhets/common/lib/libSceIpmi.sprx
+  8   handle 0x3e   base 0x0008004b8000 size 0x00014000        /f4hy2mhets/common/lib/libSceMbus.sprx
+  9   handle 0x3f   base 0x0008004cc000 size 0x00010000        /f4hy2mhets/common/lib/libSceRegMgr.sprx
+  10  handle 0x40   base 0x0008004dc000 size 0x00010000        /f4hy2mhets/common/lib/libSceRtc.sprx
+  11  handle 0x41   base 0x0008004ec000 size 0x0001c000        /f4hy2mhets/common/lib/libSceRazorCpu.sprx
+  12  handle 0x42   base 0x000800508000 size 0x00024000        /f4hy2mhets/common/lib/libSceAvSetting.sprx
+  13  handle 0x43   base 0x00080052c000 size 0x00038000        /f4hy2mhets/common/lib/libSceVideoOut.sprx
+  14  handle 0x44   base 0x000800564000 size 0x00024000        /f4hy2mhets/common/lib/libSceAgcDriver.sprx
+  15  handle 0x80   base 0x000800588000 size 0x0004c000        /f4hy2mhets/common/lib/libSceAgc.sprx
+  16  handle 0x82   base 0x0008005d4000 size 0x003d8000        /f4hy2mhets/common/lib/libSceAudioOut.sprx
+  17  handle 0x86   base 0x0008009ac000 size 0x00014000        /f4hy2mhets/common/lib/libSceAudioIn.sprx
+  18  handle 0x89   base 0x0008009c0000 size 0x00010000        /f4hy2mhets/common/lib/libSceAjmi.sprx
+  19  handle 0x8a   base 0x0008009d0000 size 0x00028000        /f4hy2mhets/common/lib/libSceAjm.native.sprx
+  20  handle 0x8b   base 0x0008009f8000 size 0x00034000 PAD    /f4hy2mhets/common/lib/libScePad.sprx
+  21  handle 0x8c   base 0x000800a2c000 size 0x00014000        /f4hy2mhets/common/lib/libSceNetCtl.sprx
+  22  handle 0x8e   base 0x000800a40000 size 0x0016c000        /f4hy2mhets/common/lib/libSceSsl.sprx
+  23  handle 0x90   base 0x000800bac000 size 0x00060000        /f4hy2mhets/common/lib/libSceHttpCache.sprx
+  24  handle 0x93   base 0x000800c0c000 size 0x00048000        /f4hy2mhets/common/lib/libSceHttp.sprx
+  25  handle 0x95   base 0x000800c54000 size 0x00040000        /f4hy2mhets/common/lib/libSceHttp2.sprx
+  26  handle 0x98   base 0x000800c94000 size 0x00050000        /f4hy2mhets/common/lib/libSceNpCommon.sprx
+  27  handle 0x99   base 0x000800ce4000 size 0x00064000        /f4hy2mhets/common/lib/libSceNpManager.sprx
+  28  handle 0xc5   base 0x000800d48000 size 0x00010000        /f4hy2mhets/common/lib/libSceNpGameIntent.sprx
+  29  handle 0xc8   base 0x000800d58000 size 0x00030000        /f4hy2mhets/common/lib/libSceNpWebApi2.sprx
+  30  handle 0xd3   base 0x000800d88000 size 0x0004c000        /f4hy2mhets/common/lib/libSceSaveData.native.sprx
+  31  handle 0xd4   base 0x000800dd4000 size 0x00054000        /f4hy2mhets/common/lib/libSceSystemService.sprx
+  32  handle 0xe5   base 0x000800e28000 size 0x00020000        /f4hy2mhets/common/lib/libSceUserService.sprx
+  33  handle 0xe6   base 0x000800e48000 size 0x00010000        /f4hy2mhets/common/lib/libSceCommonDialog.sprx
+  34  handle 0xe8   base 0x000800e58000 size 0x00010000        /f4hy2mhets/common/lib/libSceSysUtil.sprx
+  35  handle 0x101  base 0x000800e68000 size 0x00014000        /f4hy2mhets/common/lib/libSceImeDialog.sprx
+  36  handle 0x1c3  base 0x000800e7c000 size 0x00020000        /f4hy2mhets/common/lib/libSceNpUniversalDataSystem.sprx
+  37  handle 0x1c9  base 0x000800e9c000 size 0x00014000        /f4hy2mhets/common/lib/libSceWebBrowserDialog.sprx
+  38  handle 0x1cb  base 0x000800eb0000 size 0x00010000        /f4hy2mhets/common/lib/libSceNpCommerce.sprx
+  39  handle 0x1cd  base 0x000800ec0000 size 0x00028000        /f4hy2mhets/common/lib/libSceSaveDataDialog.native.sprx
+  40  handle 0x1cf  base 0x000800ee8000 size 0x00010000        /f4hy2mhets/common/lib/libSceMsgDialog.native.sprx
+  41  handle 0x1d1  base 0x000800ef8000 size 0x00014000        /f4hy2mhets/common/lib/libSceSigninDialog.sprx
+  42  handle 0x1d3  base 0x000800f0c000 size 0x0001c000        /f4hy2mhets/common/lib/libSceShare.native.sprx
+  43  handle 0x1d4  base 0x000800f28000 size 0x00018000        /f4hy2mhets/common/lib/libSceGameLiveStreaming.sprx
+  44  handle 0x1d6  base 0x000800f40000 size 0x00010000        /f4hy2mhets/common/lib/libSceSharePlay.sprx
+  45  handle 0x1d8  base 0x000800f50000 size 0x0001c000        /f4hy2mhets/common/lib/libSceNpTrophy2.sprx
+  46  handle 0x1df  base 0x000800f6c000 size 0x00010000        /f4hy2mhets/common/lib/libSceNpAuth.sprx
+  47  handle 0x1e5  base 0x000800f7c000 size 0x00014000        /f4hy2mhets/common/lib/libSceNpEntitlementAccess.sprx
+  48  handle 0x1e7  base 0x000800f90000 size 0x0001c000        /f4hy2mhets/common/lib/libSceJson2.sprx
+  49  handle 0x1e8  base 0x0000801a0000 size 0x005a0000 APP    /app0/sce_module/libSceNpCppWebApi.prx
+  module 49: symtab 0xffffff8009a7e7b0 (1022016 B) strtab 0xffffff80099d8128 (681606 B) plt 0xffffff8009b77ff0 (2208 B) rela 0xffffff8009b78890 (144 B)
+  50  handle 0x228  base 0x000800fac000 size 0x00014000        /f4hy2mhets/common/lib/libSceAppContent.sprx
+  51  handle 0x22b  base 0x000800fc0000 size 0x00010000        /f4hy2mhets/common/lib/libScePlayGo.sprx
+  52  handle 0x2233 base 0x000800fd0000 size 0x00158000        /f4hy2mhets/common/lib/libScePsml.sprx
+  53  handle 0x372  base 0x000801128000 size 0x00078000        /f4hy2mhets/common/lib/libSceVoice.sprx
+  54  handle 0x385  base 0x0008011a0000 size 0x00010000        /f4hy2mhets/common/lib/libSceRandom.sprx
+  55  handle 0x386  base 0x0008011b0000 size 0x00024000        /f4hy2mhets/common/lib/libSceSystemLogger2Game.sprx
+  56  handle 0x38b  base 0x0008011d4000 size 0x00654000        /f4hy2mhets/common/lib/libSceTtsEngine.sprx
+  57  handle 0x38c  base 0x000801828000 size 0x000e0000        /f4hy2mhets/common/lib/libSceTextToSpeech2.sprx
+  58  handle 0x39c  base 0x000801908000 size 0x0002c000        /f4hy2mhets/common/lib/libSceContentExport.sprx
+  59  handle 0x3a0  base 0x000801934000 size 0x00044000        /f4hy2mhets/common/lib/libSceContentSearch.sprx
+  60  handle 0x3a6  base 0x000801978000 size 0x00028000        /f4hy2mhets/common/lib/libSceContentDelete.sprx
+  61  handle 0x3aa  base 0x0008019a0000 size 0x00010000        /f4hy2mhets/common/lib/libSceAudiodec.native.sprx
+  62  handle 0x3ab  base 0x0008019b0000 size 0x00044000        /f4hy2mhets/common/lib/libSceIme.sprx
+  63  handle 0x3b0  base 0x0008019f4000 size 0x00054000        /f4hy2mhets/common/lib/libSceFont.native.sprx
+  64  handle 0x23bf base 0x000801a48000 size 0x00018000        /f4hy2mhets/common/lib/libSceAcm.sprx
+  65  handle 0x3d1  base 0x000801a60000 size 0x00020000        /f4hy2mhets/common/lib/libSceMetadataReaderWriter.sprx
+  66  handle 0x3d5  base 0x000801a80000 size 0x00028000        /f4hy2mhets/common/lib/libSceJpegParser.sprx
+  67  handle 0x3d6  base 0x000801aa8000 size 0x0009c000        /f4hy2mhets/common/lib/libSceGvMp4Parser.sprx
+  68  handle 0x3d7  base 0x000801b44000 size 0x00018000        /f4hy2mhets/common/lib/libScePngParser.sprx
+  69  handle 0x3f2  base 0x000801b5c000 size 0x0001c000        /f4hy2mhets/common/lib/libSceGifParser.sprx
+  70  handle 0x2416 base 0x000801b78000 size 0x00040000        /f4hy2mhets/common/lib/libSceWebmParserMdrw.sprx
+  71  handle 0x417  base 0x000801bb8000 size 0x00010000        /f4hy2mhets/common/lib/libSceJxrParser.sprx
+rtld: 72 modules, libScePad found in the list (cross-check with the SDK)
+
+Value scan:
+  scanned 239 MiB of 3 app module(s)
+
+Import slots found (947 imports read from the relocation tables):
+  function                       kind           slot               value              bound  found by
+  scePadReadState                JMP_SLOT       0xa7ea780          0x8009fb080        yes    both
+  scePadOpen                     JMP_SLOT       0xa7ea778          0x8009f8fb0        yes    both
+  scePadClose                    JMP_SLOT       0xa7ea798          0x8009f96d0        yes    both
+  scePadInit                     JMP_SLOT       0xa7ea770          0x8009f8bc0        yes    both
+  scePadGetControllerInformation JMP_SLOT       0xa7ea788          0x8009fe620        yes    both
+  scePadSetVibration             JMP_SLOT       0xa7ea7a8          0x8009fd350        yes    both
+  scePadSetTriggerEffect         JMP_SLOT       0xa7ea7a0          0x8009ff680        yes    both
+  scePadGetTriggerEffectState    JMP_SLOT       0xa7ea7c0          0x800a02c00        yes    both
+  scePadSetLightBar              JMP_SLOT       0xa7ea7b0          0x8009fd620        yes    both
+  scePadResetLightBar            JMP_SLOT       0xa7ea7b8          0x8009fdc70        yes    both
+
+Input read functions used: ReadState(1)

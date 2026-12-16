@@ -1,0 +1,54 @@
+  6467.817 WheelProbe USB v2 (checklist) starting (pid 166)
+  6467.820 rights: authid 0x4800000000010003
+  6467.824 usb: /dev/ugen0.2 0e8d:3605 class 239 "MediaTek Inc." "Wireless_Device"
+  6467.836 usb: /dev/ugen1.3 258a:0029 class 0 "SINOWEALTH" "Wired Gaming Mouse"
+  6467.849 usb: /dev/ugen1.4 046d:c339 class 0 "Logitech" "PRO Gaming Keyboard"
+  6467.861 usb: /dev/ugen1.5 046d:c260 class 0 "Logitech" "G29 Driving Force Racing Wheel"
+  6467.867 wheel: /dev/ugen1.5 = G29 (PS4/PS5 mode), device descriptor 12 01 00 01 00 00 00 40 6d 04 60 c2 00 89 01 02 00 01
+  6467.873 usb: /dev/ugen2.2 054c:0ce6 class 0 "Sony Interactive Entertainment" "DualSense Wireless Controller"
+  6467.880 config[  0]: 09 02 29 00 01 01 00 80 64 09 04 00 00 02 03 00 00 00 09 21 10 01 00 01 22 a0 00 07 05 03 03 40 00 05 07 05 84 03 40 00 05
+  6467.884 interface 0: class 3 subclass 0 protocol 0, 2 endpoints
+  6467.887   HID report descriptor, 160 bytes:
+  6467.897   report[  0]: 05 01 09 04 a1 01 85 01 09 30 09 31 09 32 09 35 15 00 26 ff 00 75 08 95 04 81 02 09 39 15 00 25 07 35 00 46 3b 01 65 14 75 04 95 01 81 42 65 00 05 09 19 01 29 0e 15 00 25 01 75 01 95 0e 81 02
+  6467.907   report[ 64]: 06 00 ff 09 20 75 06 95 01 81 02 05 01 09 33 09 34 15 00 26 ff 00 75 08 95 02 81 02 06 00 ff 09 21 95 36 81 02 85 05 09 22 95 1f 91 02 85 03 0a 21 27 95 2f b1 02 c0 06 f0 ff 09 40 a1 01 85 f0
+  6467.913   report[128]: 09 47 95 3f b1 02 85 f1 09 48 95 3f b1 02 85 f2 09 49 95 0f b1 02 85 f3 0a 01 47 95 07 b1 02 c0
+  6467.917   endpoint 0x03 OUT interrupt, max packet 64, interval 5
+  6467.921   endpoint 0x84 IN interrupt, max packet 64, interval 5
+  6467.925 wheel: using interface 0, interrupt IN 0x84 (64 bytes)
+  6467.936 detach: console driver detached from interface 0
+  6467.939 usbfs: interrupt IN 0x84 open (max packet 64)
+  6467.946 notify: WheelProbe: G29 (PS4/PS5 mode) found - the console ignores it until the test ends. Turn the wheel a little to start
+  6470.066 first report (64 bytes): 01 80 80 80 80 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 45 7e ff ff ff ff ff ff 00 ff ff 00 00 00 00 00 00 00 00 00 00
+  6470.073 notify: WheelProbe: press EVERY button, turn the wheel to both ends, floor each pedal. Any order. Each new one gets a toast. 27 to go.
+  6475.114 notify: OK D-pad Up  26 left
+  6475.954 notify: OK D-pad Right  25 left
+  6479.459 notify: OK D-pad Left  24 left
+  6481.170 notify: OK D-pad Down  23 left
+  6482.227 notify: OK Cross  (byte 5 bit 0x20)  22 left
+  6483.251 notify: OK Square  (byte 5 bit 0x10)  21 left
+  6484.207 notify: OK Triangle  (byte 5 bit 0x80)  20 left
+  6485.139 notify: OK Circle  (byte 5 bit 0x40)  19 left
+  6486.169 notify: OK Right paddle (R1)  (byte 6 bit 0x02)  18 left
+  6487.103 notify: OK Left paddle (L1)  (byte 6 bit 0x01)  17 left
+  6488.386 notify: OK L3  (byte 6 bit 0x40)  16 left
+  6489.039 notify: OK R3  (byte 6 bit 0x80)  15 left
+  6489.686 notify: OK L2  (byte 6 bit 0x04)  14 left
+  6490.342 notify: OK R2  (byte 6 bit 0x08)  13 left
+  6491.620 notify: OK Dial anticlockwise  (byte 54 bit 0x04)  12 left
+  6492.671 notify: OK Dial clockwise  (byte 54 bit 0x02)  11 left
+  6498.979 notify: OK Minus (-)  (byte 54 bit 0x08)  10 left
+  6499.999 notify: OK Plus (+)  (byte 54 bit 0x10)  9 left
+  6501.295 notify: OK Share  (byte 6 bit 0x10)  8 left
+  6502.467 notify: OK Options  (byte 6 bit 0x20)  7 left
+  6503.663 notify: OK PS button  (byte 7 bit 0x01)  6 left
+  6506.905 notify: OK Gas pedal (full)  5 left
+  6513.253 notify: OK Brake pedal (full)  4 left
+  6515.345 notify: OK Clutch pedal (full)  3 left
+  6520.121 notify: OK Steering full RIGHT  2 left
+  6523.637 notify: OK Steering full LEFT  1 left
+  6547.176 notify: OK Dial press (Enter)  (byte 54 bit 0x01)  0 left
+  6547.184 checklist: 27 of 27 seen; missing: none
+  6547.186 notify: WheelProbe: ALL 27 controls work!
+  6547.188 done: 3869 reports, 0 read errors
+  6547.578 give back: device re-enumerated
+  6547.580 notify: WheelProbe: done, wheel handed back to the console. Logs in /data/wheelprobe/

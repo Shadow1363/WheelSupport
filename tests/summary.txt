@@ -1,0 +1,28 @@
+# WheelProbe checklist: 27 of 27 controls seen in 77 s (exclusive access)
+OK       Steering full LEFT     byte 43 axis 0x0c00
+OK       Steering full RIGHT    byte 43 axis 0xf3ff
+OK       Gas pedal (full)       byte 45 axis 0x0c00
+OK       Brake pedal (full)     byte 47 axis 0x0c00
+OK       Clutch pedal (full)    byte 49 axis 0x0c00
+OK       Cross                  byte  5 bit  0x0020
+OK       Circle                 byte  5 bit  0x0040
+OK       Square                 byte  5 bit  0x0010
+OK       Triangle               byte  5 bit  0x0080
+OK       D-pad Up               byte  5 hat  0x0000
+OK       D-pad Right            byte  5 hat  0x0002
+OK       D-pad Down             byte  5 hat  0x0004
+OK       D-pad Left             byte  5 hat  0x0006
+OK       Left paddle (L1)       byte  6 bit  0x0001
+OK       Right paddle (R1)      byte  6 bit  0x0002
+OK       L2                     byte  6 bit  0x0004
+OK       R2                     byte  6 bit  0x0008
+OK       Share                  byte  6 bit  0x0010
+OK       Options                byte  6 bit  0x0020
+OK       L3                     byte  6 bit  0x0040
+OK       R3                     byte  6 bit  0x0080
+OK       PS button              byte  7 bit  0x0001
+OK       Dial press (Enter)     byte 54 bit  0x0001
+OK       Dial clockwise         byte 54 bit  0x0002
+OK       Dial anticlockwise     byte 54 bit  0x0004
+OK       Minus (-)              byte 54 bit  0x0008
+OK       Plus (+)               byte 54 bit  0x0010

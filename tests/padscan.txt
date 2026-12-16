@@ -1,0 +1,33 @@
+  8020.291 padscan (read-only) starting, pid 194, firmware 0x13600007
+  8020.299 rights: authid 0x4800000000010003
+  8020.303 app: pid 192 PPSA99303    eboot.bin <- game
+  8020.306 app: pid 79 NPXS40087    SceNKNetworkProcess 
+  8020.308 app: pid 78 NPXS40087    SceNKUIProcess 
+  8020.310 app: pid 77 NPXS40039    SceVideoCore2K 
+  8020.313 app: pid 76 NPXS40109    webrtc_daemon.self 
+  8020.317 app: pid 75 NPXS45093    fs_cleaner.elf 
+  8020.320 app: pid 74 NPXS40210    SceDiscordDaemon 
+  8020.323 app: pid 73 NPXS40173    SceVrTrackerDaemon 
+  8020.326 app: pid 72 NPXS40085    SceSystemLogger2 
+  8020.329 app: pid 71 NPXS40000    SceJSCd 
+  8020.332 app: pid 70 NPXS40028    SceRedisServer 
+  8020.336 app: pid 69 NPXS40094    SceVoiceAndAgent 
+  8020.339 app: pid 68 NPXS40101    SceSocialScreenMgr 
+  8020.342 app: pid 67 NPXS40112    SceSpZeroConf 
+  8020.345 app: pid 66 NPXS40153    ScePsNowClientDaemo 
+  8020.349 app: pid 65 NPXS40039    SceMediaCoreServer 
+  8020.352 app: pid 64 NPXS40109    ScePartyDaemon 
+  8020.355 app: pid 63 NPXS40142    SceGameLiveStreamin 
+  8020.358 app: pid 62 NPXS40091    SceUpdatePupUtil 
+  8020.362 app: pid 61 NPXS40102    SceRemotePlay 
+  8020.365 app: pid 60 NPXS40100    SceAvCapture 
+  8020.368 app: pid 59 NPXS40087    SceShellUI 
+  8020.371 app: pid 58 NPXS40082    SceShellCore 
+  8020.374 app: pid 57 NPXS40135    AgcCompositor.elf 
+  8020.377 app: pid 56 NPXS40096    orbis_audiod.elf 
+  8020.380 app: pid 55 NPXS45091    SceSysCore.elf 
+  8020.384 app: pid 52 NPXS40095    SceSysAvControl.elf 
+  8020.390 scan: PPSA99303 pid 192 -> /data/wheelprobe/padscan-PPSA99303.txt
+  8021.526 scan: PPSA99303 reads: ReadState(7)
+  8021.528 notify: padscan PPSA99303: ReadState(7)
+  8021.532 padscan done
