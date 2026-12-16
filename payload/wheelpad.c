@@ -398,6 +398,18 @@ static int read_file(const char *path, char *buf, size_t cap)
     return (int)n;
 }
 
+/* -1: no file. 0: empty, or too long to read whole (an upload cut short, or not a settings file), so it must
+ * not be applied. 1: the whole text is in buf. */
+static int read_settings(const char *path, char *buf, size_t cap)
+{
+    const int n = read_file(path, buf, cap);
+    if (n < 0)
+        return -1;
+    return n > 0 && (size_t)n < cap - 1;
+}
+
+#define UNUSABLE_FILE "the file is empty or too long"
+
 static void write_file(const char *path, const char *text)
 {
     FILE *f = fopen(path, "w");
@@ -475,8 +487,11 @@ static void load_presets(void)
 
     wheel_preset base;
     preset_defaults(&base, "default");
-    if (read_file(PRESET_DIR "/default.conf", text, sizeof(text)) >= 0) {
-        const int n = preset_parse(text, &base, bad, sizeof(bad));
+    const int got = read_settings(PRESET_DIR "/default.conf", text, sizeof(text));
+    if (got >= 0) {
+        const int n = got ? preset_parse(text, &base, bad, sizeof(bad)) : 1;
+        if (!got)
+            snprintf(bad, sizeof(bad), UNUSABLE_FILE);
         if (n) {
             const wheel_preset *keep = find_preset(old, nold, "default");
             probe_notify("WheelPad: default.conf not applied, %d line(s) not understood: %s", n, bad);
@@ -499,12 +514,15 @@ static void load_presets(void)
             continue;
         char path[160];
         snprintf(path, sizeof(path), PRESET_DIR "/%s", e->d_name);
-        if (read_file(path, text, sizeof(text)) < 0)
+        const int got = read_settings(path, text, sizeof(text));
+        if (got < 0)
             continue;
         wheel_preset *p = &g_presets[g_npresets];
         *p = base;
         snprintf(p->name, sizeof(p->name), "%.*s", (int)(len - 5), e->d_name);
-        const int n = preset_parse(text, p, bad, sizeof(bad));
+        const int n = got ? preset_parse(text, p, bad, sizeof(bad)) : 1;
+        if (!got)
+            snprintf(bad, sizeof(bad), UNUSABLE_FILE);
         if (n) {
             const wheel_preset *keep = find_preset(old, nold, p->name);
             probe_notify("WheelPad: %s not applied, %d line(s) not understood: %s%s", e->d_name, n, bad,
@@ -530,10 +548,14 @@ static wheelpad_conf load_conf(const wheelpad_conf *previous)
 {
     wheelpad_conf c = WHEELPAD_CONF_DEFAULT;
     char text[4096];
-    if (read_file(CONF_FILE, text, sizeof(text)) >= 0) {
-        const int bad = wheelpad_conf_parse(text, &c);
+    const int got = read_settings(CONF_FILE, text, sizeof(text));
+    if (got >= 0) {
+        const int bad = got ? wheelpad_conf_parse(text, &c) : 1;
         if (bad) {
-            probe_notify("WheelPad: wheelpad.conf not applied, %d line(s) not understood", bad);
+            if (got)
+                probe_notify("WheelPad: wheelpad.conf not applied, %d line(s) not understood", bad);
+            else
+                probe_notify("WheelPad: wheelpad.conf not applied, " UNUSABLE_FILE);
             c = previous ? *previous : (wheelpad_conf)WHEELPAD_CONF_DEFAULT;
         }
     }

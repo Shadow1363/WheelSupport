@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" width="200" alt="WheelSupport logo: a racing wheel with PlayStation buttons"></p>
+
 # WheelSupport: G29 on a jailbroken PS5 (13.60)
 
 ## WheelPad: the G29 as a DualSense
