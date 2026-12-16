@@ -25,8 +25,8 @@ padscan.elf: padscan.c padscan_logic.c padscan_logic.h $(COMMON)
 hookprobe.elf: wheelprobe_usb.c wheel_map.c wheel_map.h g29_layout.h hookprobe.h hookprobe_report.c hookprobe_report.h $(COMMON)
 	$(CC) $(CFLAGS) -DHOOKPROBE -o $@ wheelprobe_usb.c wheel_map.c hookprobe_report.c probe_common.c
 
-wheelpad.elf: wheelpad.c wheelpad_map.c wheelpad_map.h g29_layout.h $(COMMON)
-	$(CC) $(CFLAGS) -o $@ wheelpad.c wheelpad_map.c probe_common.c -lpthread
+wheelpad.elf: wheelpad.c wheelpad_map.c wheelpad_map.h wheelpad_ctl.c wheelpad_ctl.h g29_layout.h $(COMMON)
+	$(CC) $(CFLAGS) -o $@ wheelpad.c wheelpad_map.c wheelpad_ctl.c probe_common.c -lpthread
 
 release: all
 	$(STRIP) --strip-debug wheelprobe-usb.elf wheelprobe-pad.elf padscan.elf hookprobe.elf wheelpad.elf

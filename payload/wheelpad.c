@@ -13,6 +13,8 @@
  *   wheelpad.txt       log, with timing figures every 10 s while the wheel is connected
  *   wheelpad.conf      which preset (auto = by the running game) and how often the pad is updated
  *   presets/NAME.conf  one file per preset; edits apply within a second
+ * The WheelPad app manages these through a control service on 127.0.0.1:WHEELPAD_CTL_PORT (loopback only; see
+ * wheelpad_ctl.h).
  * To stop it: create /data/wheelprobe/stop. Sending the payload again replaces the running copy. */
 #include <dirent.h>
 #include <errno.h>
@@ -33,8 +35,11 @@
 #include <dev/usb/usb.h>
 #include <dev/usb/usb_ioctl.h>
 #include <dev/usb/usbdi.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 
 #include "probe_common.h"
+#include "wheelpad_ctl.h"
 #include "wheelpad_map.h"
 
 #define PID_FILE PROBE_DIR "/wheelpad.pid"
@@ -410,13 +415,21 @@ static int read_settings(const char *path, char *buf, size_t cap)
 
 #define UNUSABLE_FILE "the file is empty or too long"
 
-static void write_file(const char *path, const char *text)
+/* Writes a temporary file and renames it over path, so a reader never sees half a file. */
+static int write_file(const char *path, const char *text)
 {
-    FILE *f = fopen(path, "w");
-    if (f) {
-        fputs(text, f);
-        fclose(f);
+    char tmp[200];
+    snprintf(tmp, sizeof(tmp), "%s.saving", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f)
+        return -1;
+    const size_t n = strlen(text);
+    const int ok = fwrite(text, 1, n, f) == n;
+    if (fclose(f) != 0 || !ok || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return -1;
     }
+    return 0;
 }
 
 /* Size + mtime of a file, to notice edits. 0 if it is missing. */
@@ -463,6 +476,8 @@ static uint64_t presets_stamp(void)
     if (!d)
         return 0;
     for (struct dirent *e; (e = readdir(d));) {
+        if (strstr(e->d_name, ".saving"))
+            continue;
         char path[160];
         snprintf(path, sizeof(path), PRESET_DIR "/%s", e->d_name);
         sum = sum * 31 + file_stamp(path) + (uint64_t)e->d_namlen;
@@ -637,6 +652,157 @@ static void timing_log(timing *t, uint64_t now, int use_poll, int hz)
 
 /* ---------------------------------------------------------------- main loop */
 
+/* ---------------------------------------------------------------- control service (the WheelPad app) */
+
+static pthread_mutex_t g_snap_lock = PTHREAD_MUTEX_INITIALIZER;
+static wheelpad_status g_snap;         /* what STATUS and INPUT report; the main loop keeps it current */
+static volatile sig_atomic_t g_ctl_changed; /* the app changed files: apply them now */
+
+static int ctl_path(const char *file, char *path, size_t cap)
+{
+    /* wheelpad_ctl only ever names these two shapes, with checked preset names; refuse anything else */
+    if (strcmp(file, "wheelpad.conf") && (strncmp(file, "presets/", 8) || strchr(file + 8, '/') || strstr(file, "..")))
+        return -1;
+    return snprintf(path, cap, PROBE_DIR "/%s", file) < (int)cap ? 0 : -1;
+}
+
+static int ctl_read(void *ctx, const char *file, char *buf, size_t cap)
+{
+    (void)ctx;
+    char path[200];
+    return ctl_path(file, path, sizeof(path)) ? -1 : read_file(path, buf, cap);
+}
+
+static int ctl_write(void *ctx, const char *file, const char *text)
+{
+    (void)ctx;
+    char path[200];
+    if (ctl_path(file, path, sizeof(path)))
+        return -1;
+    mkdir(PRESET_DIR, 0777);
+    return write_file(path, text);
+}
+
+static int ctl_remove(void *ctx, const char *file)
+{
+    (void)ctx;
+    char path[200];
+    return ctl_path(file, path, sizeof(path)) ? -1 : unlink(path);
+}
+
+static int ctl_list(void *ctx, char names[][PRESET_NAME_LEN], int max)
+{
+    (void)ctx;
+    int n = 0;
+    DIR *d = opendir(PRESET_DIR);
+    for (struct dirent *e; d && (e = readdir(d)) && n < max;) {
+        const size_t len = strlen(e->d_name);
+        if (len >= 6 && len - 5 < PRESET_NAME_LEN && !strcmp(e->d_name + len - 5, ".conf"))
+            snprintf(names[n++], PRESET_NAME_LEN, "%.*s", (int)(len - 5), e->d_name);
+    }
+    if (d)
+        closedir(d);
+    return n;
+}
+
+static void ctl_status(void *ctx, wheelpad_status *st)
+{
+    (void)ctx;
+    pthread_mutex_lock(&g_snap_lock);
+    *st = g_snap;
+    pthread_mutex_unlock(&g_snap_lock);
+}
+
+static void ctl_stop(void *ctx)
+{
+    (void)ctx;
+    g_quit = 1;
+}
+
+static void ctl_changed(void *ctx)
+{
+    (void)ctx;
+    g_ctl_changed = 1;
+}
+
+static const ctl_store CTL_STORE = {NULL,       ctl_read,   ctl_write, ctl_remove, ctl_list,
+                                    ctl_status, ctl_stop,   ctl_changed};
+
+static int ctl_listen(void)
+{
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0)
+        return -1;
+    const int on = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_len = sizeof(a);
+    a.sin_family = AF_INET;
+    a.sin_port = htons(WHEELPAD_CTL_PORT);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); /* the console itself only */
+    if (bind(fd, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(fd, 4) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static void ctl_serve(int c)
+{
+    static char req[WHEELPAD_CTL_MAX_REQUEST + 1], out[32768];
+    struct timeval tv = {2, 0};
+    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    const int on = 1;
+    setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+    size_t len = 0;
+    for (;;) { /* the app sends its request and then shuts down its side */
+        const ssize_t n = recv(c, req + len, sizeof(req) - len, 0);
+        if (n <= 0)
+            break;
+        len += (size_t)n;
+        if (len == sizeof(req))
+            break;
+    }
+    const size_t n = wheelpad_ctl_handle(&CTL_STORE, req, len, out, sizeof(out));
+    for (size_t sent = 0; sent < n;) {
+        const ssize_t w = send(c, out + sent, n - sent, 0);
+        if (w <= 0)
+            break;
+        sent += (size_t)w;
+    }
+}
+
+static void *ctl_thread(void *arg)
+{
+    (void)arg;
+    int fd = -1, told = 0;
+    while (!g_quit) {
+        if (fd < 0 && (fd = ctl_listen()) < 0) {
+            if (!told++)
+                probe_log("app: cannot listen on 127.0.0.1:%d (error %d); retrying\n", WHEELPAD_CTL_PORT, errno);
+            sleep(2);
+            continue;
+        }
+        if (told) {
+            probe_log("app: listening on 127.0.0.1:%d\n", WHEELPAD_CTL_PORT);
+            told = 0;
+        }
+        struct pollfd pfd = {fd, POLLIN, 0};
+        if (poll(&pfd, 1, 500) <= 0)
+            continue;
+        const int c = accept(fd, NULL, NULL);
+        if (c >= 0) {
+            ctl_serve(c);
+            close(c);
+        }
+    }
+    if (fd >= 0)
+        close(fd);
+    return NULL;
+}
+
 static int run(void)
 {
     wheelpad_conf conf = load_conf(NULL);
@@ -660,7 +826,9 @@ static int run(void)
     uint64_t now = now_us();
     uint64_t next_scan = 0, next_check = 0, next_send = now, lost_at = 0;
     uint64_t period = 1000000u / (unsigned)conf.send_hz;
-    unsigned reports = 0;
+    unsigned reports = 0, rate_reports = 0;
+    uint64_t rate_since = now;
+    int rate = 0;
     int told_waiting = 0, told_failed = 0, send_errors = 0, use_poll = 1, empty_in_row = 0;
     timing tm;
     memset(&tm, 0, sizeof(tm));
@@ -669,11 +837,22 @@ static int run(void)
     while (!g_quit) {
         now = now_us();
 
-        if (now >= next_check) {
+        if (now >= next_check || g_ctl_changed) {
             next_check = now + HOUSEKEEPING_MS * 1000u;
             if (probe_stop_requested())
                 break;
             const uint64_t cs = file_stamp(CONF_FILE), ds = presets_stamp();
+            if (g_ctl_changed) {
+                /* The app saved these whole (write + rename): apply them now, and mark them seen so the
+                 * file watcher below doesn't apply them a second time. */
+                g_ctl_changed = 0;
+                conf_stamp = conf_seen = cs;
+                dir_stamp = dir_seen = ds;
+                conf = load_conf(&conf);
+                period = 1000000u / (unsigned)conf.send_hz;
+                load_presets();
+                active = -1;
+            }
             /* An edited file is read once it has stopped changing for a second, so an FTP upload in
              * progress is never applied half-written. */
             if (cs != conf_seen) {
@@ -704,6 +883,23 @@ static int run(void)
                 active = want;
                 memcpy(shown_title, title, sizeof(shown_title));
             }
+            if (now - rate_since >= 1000000u) {
+                rate = (int)((uint64_t)(reports - rate_reports) * 1000000u / (now - rate_since));
+                rate_reports = reports;
+                rate_since = now;
+            }
+            pthread_mutex_lock(&g_snap_lock);
+            g_snap.wheel = g_usb >= 0;
+            memcpy(g_snap.title, title, sizeof(g_snap.title));
+            snprintf(g_snap.active, sizeof(g_snap.active), "%s", g_presets[active].name);
+            snprintf(g_snap.mode, sizeof(g_snap.mode), "%s", conf.preset);
+            g_snap.reports_per_s = g_usb >= 0 ? rate : 0;
+            if (g_usb < 0) {
+                memset(&g_snap.in, 0, sizeof(g_snap.in));
+                g_snap.in.steer = 32768;
+                g_snap.pad = PAD_NEUTRAL;
+            }
+            pthread_mutex_unlock(&g_snap_lock);
             if (g_usb >= 0 && now - tm.since >= STATS_MS * 1000u)
                 timing_log(&tm, now, use_poll, conf.send_hz);
         }
@@ -794,6 +990,10 @@ static int run(void)
             wheel_map(&w, &g_presets[active], &s);
             const uint64_t t0 = now_us();
             const int rc = vpad_send(&s);
+            pthread_mutex_lock(&g_snap_lock);
+            g_snap.in = w;
+            g_snap.pad = s;
+            pthread_mutex_unlock(&g_snap_lock);
             const uint64_t t1 = now_us();
             if (t1 - t0 > tm.ioctl_max)
                 tm.ioctl_max = t1 - t0;
@@ -853,7 +1053,7 @@ int main(void)
     mkdir(PROBE_DIR, 0777);
     replace_running_copy();
     probe_log_open("wheelpad.txt");
-    probe_log("WheelPad 2 (presets) starting (pid %d)\n", getpid());
+    probe_log("WheelPad %s starting (pid %d)\n", WHEELPAD_VERSION, getpid());
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     signal(SIGHUP, on_signal);
@@ -861,8 +1061,11 @@ int main(void)
     probe_raise_rights();
     install_files();
 
-    pthread_t tid;
+    pthread_t tid, ctl_tid;
     const int have_thread = pthread_create(&tid, NULL, title_thread, NULL) == 0;
+    const int have_ctl = pthread_create(&ctl_tid, NULL, ctl_thread, NULL) == 0;
+    if (!have_ctl)
+        probe_log("app: cannot start the control service; the WheelPad app won't reach this copy\n");
     if (!have_thread)
         probe_log("game: cannot start the game watcher; presets go by wheelpad.conf only\n");
 
@@ -880,6 +1083,8 @@ int main(void)
         close(g_hid);
     if (have_thread)
         pthread_join(tid, NULL);
+    if (have_ctl)
+        pthread_join(ctl_tid, NULL);
     probe_notify("WheelPad: stopped%s", rc ? " after an error. Log: /data/wheelprobe/wheelpad.txt" : ", wheel handed back");
     unlink(STOP_FILE);
     unlink(PID_FILE);
